@@ -58,15 +58,16 @@ def adjacencies(routers: dict[str, RouterSpec]) -> list[ExpectedAdjacency]:
 
 
 @pytest.fixture()
-def restore_r1_r2_link() -> Iterator[None]:
+def restore_r1_r2_link(has_lab_hosts: bool) -> Iterator[None]:
     try:
         yield
     finally:
-        set_link_state("r1", "eth1", up=True)
-        wait_until(
-            lambda: any(
-                n.neighbor_id == "10.255.0.2" and n.state.startswith("Full")
-                for n in get_ospf_neighbors("r1")
-            ),
-            timeout=45.0,
-        )
+        if has_lab_hosts:
+            set_link_state("r1", "eth1", up=True)
+            wait_until(
+                lambda: any(
+                    n.neighbor_id == "10.255.0.2" and n.state.startswith("Full")
+                    for n in get_ospf_neighbors("r1")
+                ),
+                timeout=45.0,
+            )
