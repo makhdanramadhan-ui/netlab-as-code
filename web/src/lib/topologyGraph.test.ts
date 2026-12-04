@@ -168,4 +168,37 @@ describe("topologyGraph", () => {
       "text-background-color": "#ffffff",
     });
   });
+
+  it("keeps AP node labels compact so they do not overflow their box", () => {
+    const apNodes: NodeStatus[] = [
+      {
+        name: "ap1",
+        kind: "linux",
+        image: "openwrt",
+        state: "running",
+        management_ip: "172.20.20.11",
+        platform: "openwrt",
+        role: "ap",
+        ssids: [
+          {
+            name: "Corp-Users",
+            vlan_id: 10,
+            security: "wpa2-psk",
+            radios: ["radio0"],
+            guest_isolation: false,
+          },
+          {
+            name: "Corp-Guest",
+            vlan_id: 30,
+            security: "wpa2-psk",
+            radios: ["radio0"],
+            guest_isolation: true,
+          },
+        ],
+      },
+    ];
+    const els = buildGraphElements(apNodes, [], []);
+    const ap = els.find((el) => el.group === "nodes" && el.data.id === "ap1");
+    expect(ap?.data.label).toBe("ap1 (OpenWrt)\n2 SSIDs");
+  });
 });

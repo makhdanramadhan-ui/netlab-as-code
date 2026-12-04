@@ -1,6 +1,40 @@
-export type JobKind = "lab_up" | "lab_deploy" | "lab_down" | "tests_run";
+export type JobKind = "lab_up" | "lab_deploy" | "lab_down" | "tests_run" | "lab_import";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";
 export type LinkState = "up" | "down" | "unknown";
+export type LabSource = "example" | "user" | "imported";
+export type ImportKind = "pkt" | "configs";
+export type RouterPlatform = "frr" | "routeros";
+
+export interface LabSummary {
+  name: string;
+  title: string;
+  description: string;
+  example: boolean;
+  source: LabSource;
+  nodes: number;
+  links: number;
+  running: boolean;
+  active: boolean;
+  has_import_report: boolean;
+}
+
+export interface ActiveLabResponse {
+  name: string;
+  running: boolean;
+}
+
+export interface CreateLabResponse {
+  name: string;
+}
+
+export interface LabReportResponse {
+  markdown: string;
+}
+
+export interface LabFileInfo {
+  path: string;
+  purpose: string;
+}
 
 export interface ErrorDetail {
   code: string;

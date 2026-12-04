@@ -8,13 +8,15 @@ import type {
   SwitchVlan,
 } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
+import type { PageRoute } from "../components/Sidebar";
 import { isRouterNode, isSwitchNode } from "../lib/topologyGraph";
 
 interface RoutingPageProps {
   snapshot: StateSnapshotEvent | null;
+  onNavigate?: (path: PageRoute) => void;
 }
 
-export function RoutingPage({ snapshot }: RoutingPageProps) {
+export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
   const routerNames = useMemo(() => {
     const fromSnapshot = snapshot?.nodes
       .filter((node) => isRouterNode(node.name, node.role))
@@ -129,6 +131,19 @@ export function RoutingPage({ snapshot }: RoutingPageProps) {
           </button>
         </div>
       </div>
+
+      {snapshot && !snapshot.running ? (
+        <div className="banner banner-warning" role="status" style={{ marginBottom: 14 }}>
+          <div className="page-header">
+            <span>Lab is stopped. Start it to inspect live OSPF neighbors, routes, and MAC tables.</span>
+            {onNavigate ? (
+              <button type="button" className="btn btn-primary" onClick={() => onNavigate("/control")}>
+                Start lab
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       {error ? (
         <div className="banner banner-error" role="alert" style={{ marginBottom: 14 }}>

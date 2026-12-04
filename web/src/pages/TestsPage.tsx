@@ -8,6 +8,7 @@ import type {
 } from "../api/types";
 import { JobLogPanel } from "../components/JobLogPanel";
 import { StatusBadge } from "../components/StatusBadge";
+import type { PageRoute } from "../components/Sidebar";
 import { useJobStream } from "../hooks/useJobStream";
 import { isJobActive } from "../lib/jobLog";
 
@@ -24,7 +25,7 @@ function runTone(status: string): "success" | "danger" | "warning" | "neutral" {
   return "neutral";
 }
 
-export function TestsPage() {
+export function TestsPage({ onNavigate }: { onNavigate?: (path: PageRoute) => void }) {
   const [runs, setRuns] = useState<TestRunSummary[]>([]);
   const [expectations, setExpectations] = useState<ExpectationCaseSummary[]>([]);
   const [expectationsLab, setExpectationsLab] = useState<string>("");
@@ -184,7 +185,23 @@ export function TestsPage() {
             {loading && !selectedRun ? (
               <p className="empty-state">Loading test results...</p>
             ) : !selectedRun ? (
-              <p className="empty-state">No test runs recorded yet.</p>
+              <div className="empty-state">
+                No test runs recorded yet. Click{" "}
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={running}
+                  onClick={() => void handleRunTests()}
+                >
+                  Run tests
+                </button>{" "}
+                or run <span className="mono">make test</span> in a terminal.{" "}
+                {onNavigate ? (
+                  <button type="button" className="btn" onClick={() => onNavigate("/control")}>
+                    Control
+                  </button>
+                ) : null}
+              </div>
             ) : selectedRun.tests.length === 0 ? (
               <p className="empty-state">
                 {selectedRun.status === "running"

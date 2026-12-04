@@ -1,18 +1,25 @@
 import type {
+  ActiveLabResponse,
   ApWirelessResponse,
   ChaosRunsListResponse,
   ChaosTargetDefaults,
   ConvergenceRequest,
   ConvergenceResponse,
+  CreateLabResponse,
   ErrorEnvelope,
   ExpectationsListResponse,
+  ImportKind,
   JobAcceptedResponse,
   JobDetailResponse,
+  LabFileInfo,
+  LabReportResponse,
   LabStatusResponse,
+  LabSummary,
   LinkActionResponse,
   PolicyResponse,
   RouterInterfacesResponse,
   RouterNeighborsResponse,
+  RouterPlatform,
   RouterRoutesResponse,
   SwitchMacTableResponse,
   SwitchVlansResponse,
@@ -40,14 +47,17 @@ export class ApiClientError extends Error {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   let response: Response;
   try {
     response = await fetch(path, {
       ...init,
-      headers: {
-        "Content-Type": "application/json",
-        ...(init?.headers ?? {}),
-      },
+      headers: isFormData
+        ? init?.headers
+        : {
+            "Content-Type": "application/json",
+            ...(init?.headers ?? {}),
+          },
     });
   } catch (err) {
     const reason = err instanceof Error ? err.message : "Network error";
@@ -74,6 +84,10 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       "http_error",
       `Request failed with status ${response.status}`,
     );
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return (await response.json()) as T;
@@ -104,6 +118,42 @@ export function formatFriendlyApiError(err: unknown): string {
 }
 
 export const api = {
+  listLabs: () => requestJson<LabSummary[]>("/api/labs"),
+  getActiveLab: () => requestJson<ActiveLabResponse>("/api/labs/active"),
+  setActiveLab: (name: string) =>
+    requestJson<ActiveLabResponse>("/api/labs/active", {
+      method: "PUT",
+      body: JSON.stringify({ name }),
+    }),
+  createLab: (name: string) =>
+    requestJson<CreateLabResponse>("/api/labs", {
+      method: "POST",
+      body: JSON.stringify({ name, template: "minimal" }),
+    }),
+  importLab: (params: {
+    name: string;
+    kind: ImportKind;
+    routerPlatform: RouterPlatform;
+    files: File[];
+  }) => {
+    const formData = new FormData();
+    formData.append("name", params.name);
+    formData.append("kind", params.kind);
+    formData.append("router_platform", params.routerPlatform);
+    for (const file of params.files) {
+      formData.append("files[]", file);
+    }
+    return requestJson<JobAcceptedResponse>("/api/labs/import", {
+      method: "POST",
+      body: formData,
+    });
+  },
+  getLabReport: (name: string) =>
+    requestJson<LabReportResponse>(`/api/labs/${encodeURIComponent(name)}/report`),
+  getLabFiles: (name: string) =>
+    requestJson<LabFileInfo[]>(`/api/labs/${encodeURIComponent(name)}/files`),
+  deleteLab: (name: string) =>
+    requestJson<void>(`/api/labs/${encodeURIComponent(name)}`, { method: "DELETE" }),
   getLab: () => requestJson<LabStatusResponse>("/api/lab"),
   labUp: () => requestJson<JobAcceptedResponse>("/api/lab/up", { method: "POST" }),
   labDeploy: () => requestJson<JobAcceptedResponse>("/api/lab/deploy", { method: "POST" }),

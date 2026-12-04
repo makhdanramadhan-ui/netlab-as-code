@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, formatFriendlyApiError } from "../api/client";
 import type { PolicyResponse } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
+import type { PageRoute } from "../components/Sidebar";
 
 function outcomeTone(outcome: string): "success" | "danger" | "warning" | "neutral" {
   if (outcome === "passed") {
@@ -20,7 +21,7 @@ function actionTone(action: string): "success" | "danger" {
   return action === "accept" ? "success" : "danger";
 }
 
-export function PolicyPage() {
+export function PolicyPage({ onNavigate }: { onNavigate?: (path: PageRoute) => void }) {
   const [policy, setPolicy] = useState<PolicyResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -101,11 +102,18 @@ export function PolicyPage() {
           <section className="panel" aria-label="Firewall rules">
             <div className="panel-header">
               <h2 className="panel-title">Firewall Rules</h2>
-              <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                {policy.latest_run_id
-                  ? `Run ${policy.latest_run_id}`
-                  : "No test run recorded"}
-              </span>
+              <div className="btn-group">
+                <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  {policy.latest_run_id
+                    ? `Run ${policy.latest_run_id}`
+                    : "No test run recorded"}
+                </span>
+                {!policy.latest_run_id && onNavigate ? (
+                  <button type="button" className="btn" onClick={() => onNavigate("/tests")}>
+                    Run tests
+                  </button>
+                ) : null}
+              </div>
             </div>
             <div className="panel-body">
               <div className="table-wrap">

@@ -8,6 +8,7 @@ import type {
   SwitchVlansResponse,
 } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
+import type { PageRoute } from "../components/Sidebar";
 import { TopologyGraph, type TopologySelection } from "../components/TopologyGraph";
 import {
   formatPlatformLabel,
@@ -23,9 +24,17 @@ interface TopologyPageProps {
   error: string | null;
   theme: "dark" | "light";
   onRefresh: () => Promise<void>;
+  onNavigate?: (path: PageRoute) => void;
 }
 
-export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: TopologyPageProps) {
+export function TopologyPage({
+  snapshot,
+  loading,
+  error,
+  theme,
+  onRefresh,
+  onNavigate,
+}: TopologyPageProps) {
   const [selection, setSelection] = useState<TopologySelection>({ kind: "node", id: "r1" });
   const [routerIfaces, setRouterIfaces] = useState<RouterInterfacesResponse | null>(null);
   const [routerNeighbors, setRouterNeighbors] = useState<RouterNeighborsResponse | null>(null);
@@ -165,8 +174,27 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
 
       {snapshot && !snapshot.running ? (
         <div className="banner banner-warning" role="status" style={{ marginBottom: 14 }}>
-          Lab is not running. Start and deploy the lab on the Control page to inspect live OSPF
-          state.
+          <div className="page-header">
+            <span>
+              Lab is stopped. Start it to inspect live OSPF adjacencies, routes, and link state.
+            </span>
+            <div className="btn-group">
+              {onNavigate ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => onNavigate("/control")}
+                  >
+                    Start it
+                  </button>
+                  <button type="button" className="btn" onClick={() => onNavigate("/labs")}>
+                    Switch lab
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </div>
         </div>
       ) : null}
 
@@ -193,9 +221,17 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
                 setSelection(next);
               }}
               theme={theme}
+              dimmed={!snapshot.running}
             />
           ) : (
-            <p className="empty-state">No topology data available.</p>
+            <div className="empty-state">
+              No topology data available.{" "}
+              {onNavigate ? (
+                <button type="button" className="btn" onClick={() => onNavigate("/labs")}>
+                  Choose a lab
+                </button>
+              ) : null}
+            </div>
           )}
         </section>
 

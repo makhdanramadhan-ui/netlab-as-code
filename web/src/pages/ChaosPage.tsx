@@ -8,6 +8,7 @@ import type {
   StateSnapshotEvent,
 } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
+import type { PageRoute } from "../components/Sidebar";
 import { TopologyGraph } from "../components/TopologyGraph";
 import { isRouterToRouterLink } from "../lib/topologyGraph";
 
@@ -15,6 +16,7 @@ interface ChaosPageProps {
   snapshot: StateSnapshotEvent | null;
   theme: "dark" | "light";
   onRefresh: () => Promise<void>;
+  onNavigate?: (path: PageRoute) => void;
 }
 
 function chaosTone(status: string): "success" | "danger" | "warning" {
@@ -49,7 +51,7 @@ function PathBox({ title, path }: { title: string; path: PathSnapshot | null }) 
   );
 }
 
-export function ChaosPage({ snapshot, theme, onRefresh }: ChaosPageProps) {
+export function ChaosPage({ snapshot, theme, onRefresh, onNavigate }: ChaosPageProps) {
   const nodeMap = useMemo(() => {
     const map = new Map<string, NodeStatus>();
     for (const node of snapshot?.nodes ?? []) {
@@ -164,6 +166,19 @@ export function ChaosPage({ snapshot, theme, onRefresh }: ChaosPageProps) {
         </div>
       </div>
 
+      {snapshot && !snapshot.running ? (
+        <div className="banner banner-warning" role="status" style={{ marginBottom: 14 }}>
+          <div className="page-header">
+            <span>Lab is stopped. Start and deploy the lab before running failover chaos tests.</span>
+            {onNavigate ? (
+              <button type="button" className="btn btn-primary" onClick={() => onNavigate("/control")}>
+                Start lab
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       {error ? (
         <div className="banner banner-error" role="alert" style={{ marginBottom: 14 }}>
           {error}
@@ -192,6 +207,7 @@ export function ChaosPage({ snapshot, theme, onRefresh }: ChaosPageProps) {
               }}
               theme={theme}
               height={340}
+              dimmed={!snapshot.running}
             />
           ) : (
             <p className="empty-state">Waiting for topology state...</p>

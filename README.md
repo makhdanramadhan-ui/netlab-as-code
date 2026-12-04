@@ -9,6 +9,21 @@
 1. **Lab stage**: Render configurations and run live routing, switching, firewall, failover, and expectation tests in an emulated Containerlab topology (FRRouting, MikroTik RouterOS CHR, OpenWrt, and Linux hosts).
 2. **Device stage**: Preview (`make plan`), apply with pre-change backup and automatic rollback (`make apply`), and verify (`make verify`) the same YAML intent against real devices over their management IP.
 
+## Getting Started
+
+**Requirements:** Linux or WSL2 with Docker and [containerlab](https://containerlab.dev/); KVM enabled for MikroTik RouterOS CHR nodes; Python 3.11+ with `uv` and Node.js 20+.
+
+1. Clone the repository and start the web dashboard:
+   ```bash
+   git clone https://github.com/makhdanramadhan-ui/netlab-as-code.git
+   cd netlab-as-code
+   make dashboard
+   ```
+2. Open `http://127.0.0.1:8080` in your browser.
+3. On the **Labs** screen, pick an **Example** lab (`sample` or `branch`) and click **Start**, import a Packet Tracer `.pkt` file or Cisco running-configs, or create a new lab from the template.
+
+![netlab Welcome and Labs screen](docs/welcome-labs.png)
+
 ## Features
 
 - **Multi-vendor routing and switching**: OSPF area 0, `/31` point-to-point links, router-on-a-stick 802.1Q subinterfaces, and VLAN bridge access/trunk ports across FRRouting, MikroTik RouterOS, and Cisco IOS / IOS XE rendering.

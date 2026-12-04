@@ -16,6 +16,7 @@ interface TopologyGraphProps {
   onSelect?: (selection: TopologySelection) => void;
   theme: "dark" | "light";
   height?: number;
+  dimmed?: boolean;
 }
 
 export function TopologyGraph({
@@ -26,6 +27,7 @@ export function TopologyGraph({
   onSelect,
   theme,
   height,
+  dimmed = false,
 }: TopologyGraphProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<Core | null>(null);
@@ -115,7 +117,7 @@ export function TopologyGraph({
     <div>
       <div
         ref={containerRef}
-        className="graph-frame"
+        className={`graph-frame${dimmed ? " graph-dimmed" : ""}`}
         style={height ? { height } : undefined}
         data-testid="topology-graph"
         data-node-count={nodes.length}

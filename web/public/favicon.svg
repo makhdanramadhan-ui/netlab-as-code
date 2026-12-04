@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <style>
+    .nl-stroke { stroke: #0284c7; }
+    .nl-fill { fill: #0284c7; }
+    @media (prefers-color-scheme: dark) {
+      .nl-stroke { stroke: #38bdf8; }
+      .nl-fill { fill: #38bdf8; }
+    }
+  </style>
+  <path class="nl-stroke" d="M12 4L19.5 9.2L16.6 18.5H7.4L4.5 9.2L12 4Z" stroke-width="1.75" stroke-linejoin="round" />
+  <path class="nl-stroke" d="M12 4V12.2M12 12.2L16.6 18.5M12 12.2L7.4 18.5" stroke-width="1.5" stroke-linecap="round" />
+  <circle class="nl-fill" cx="12" cy="4" r="1.9" />
+  <circle class="nl-fill" cx="4.5" cy="9.2" r="1.9" />
+  <circle class="nl-fill" cx="19.5" cy="9.2" r="1.9" />
+  <circle class="nl-fill" cx="7.4" cy="18.5" r="1.9" />
+  <circle class="nl-fill" cx="16.6" cy="18.5" r="1.9" />
+  <circle class="nl-fill" cx="12" cy="12.2" r="2.1" />
+</svg>

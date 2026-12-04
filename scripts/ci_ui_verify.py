@@ -133,8 +133,32 @@ def main() -> int:
             page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
                 timeout=10000
             )
+            page.get_by_role("button", name="Open navigation menu").click()
+            page.locator("#primary-sidebar.sidebar-open").wait_for(timeout=5000)
+            page.get_by_role("button", name="Close navigation menu").click()
+            page.locator("#primary-sidebar:not(.sidebar-open)").wait_for(timeout=5000)
             page.screenshot(path=str(ARTIFACTS_DIR / "topology-390x844.png"), full_page=True)
             page.set_viewport_size({"width": 1440, "height": 900})
+
+            page.get_by_role("link", name="Labs", exact=True).click()
+            page.get_by_role("heading", name="Labs", exact=True).wait_for(timeout=10000)
+            page.get_by_text("sample", exact=False).first.wait_for(timeout=10000)
+            page.get_by_text("branch", exact=False).first.wait_for(timeout=10000)
+            page.get_by_text("Example", exact=True).first.wait_for(timeout=10000)
+            page.screenshot(path=str(ARTIFACTS_DIR / "labs-1440x900.png"), full_page=True)
+
+            page.get_by_label("Switch active lab").select_option("branch")
+            page.get_by_role("link", name="Topology", exact=True).click()
+            page.locator('[data-testid="topology-graph"]:not([data-node-count="11"])').wait_for(
+                timeout=15000
+            )
+            page.get_by_label("Switch active lab").select_option("sample")
+            page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
+                timeout=15000
+            )
+
+            page.get_by_role("link", name="Overview", exact=True).click()
+            page.get_by_text("Inspect & Verify", exact=True).wait_for(timeout=10000)
 
             page.get_by_role("link", name="Routing", exact=True).click()
             page.get_by_role("heading", name="Routing", exact=True).wait_for(timeout=10000)

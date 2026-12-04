@@ -114,8 +114,8 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
       style: {
         "background-color": tokens.apBg,
         "border-color": tokens.apBorder,
-        width: 168,
-        height: 52,
+        width: 124,
+        height: 48,
       },
     },
     {
@@ -315,12 +315,11 @@ export function buildGraphElements(
     } else if (role === "switch") {
       label = `${node.name} (${platformLabel})\nSwitch`;
     } else if (role === "ap") {
-      const ssidSummary = (node.ssids ?? [])
-        .map((s) => `${s.name} (V${s.vlan_id})`)
-        .join(", ");
-      label = ssidSummary
-        ? `${node.name} (${platformLabel})\n${ssidSummary}`
-        : `${node.name} (${platformLabel})\nAP`;
+      const ssidCount = node.ssids?.length ?? 0;
+      label =
+        ssidCount > 0
+          ? `${node.name} (${platformLabel})\n${ssidCount} ${ssidCount === 1 ? "SSID" : "SSIDs"}`
+          : `${node.name} (${platformLabel})\nAP`;
     }
 
     const data: GraphNodeData = {
