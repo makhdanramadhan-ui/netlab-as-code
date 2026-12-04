@@ -49,6 +49,14 @@ class RouterOSDriver:
         self._use_ssl = use_ssl
         self._timeout = timeout
 
+    @property
+    def host(self) -> str:
+        return self._host
+
+    @property
+    def port(self) -> int:
+        return self._port
+
     @contextmanager
     def _api(self) -> Iterator[Api]:
         ssl_wrapper = None

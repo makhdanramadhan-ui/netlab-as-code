@@ -216,7 +216,10 @@ def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
         ):
             val = row.get(key)
             if val is not None and str(val) != "":
-                rec[key] = str(val)
+                sval = str(val)
+                if key in {"src-address", "dst-address"}:
+                    sval = sval.removesuffix("/32")
+                rec[key] = sval
         return rec
     return {}
 

@@ -329,9 +329,9 @@ def render_routeros_firewall(policy: FirewallPolicy, router: RouterSpec) -> list
                         if out_if:
                             rec["out-interface"] = out_if
                         if src_addr:
-                            rec["src-address"] = src_addr
+                            rec["src-address"] = src_addr.removesuffix("/32")
                         if dst_addr:
-                            rec["dst-address"] = dst_addr
+                            rec["dst-address"] = dst_addr.removesuffix("/32")
                         if rule.protocol != "any":
                             rec["protocol"] = rule.protocol
                         if rule.port and rule.protocol in {"tcp", "udp"}:
