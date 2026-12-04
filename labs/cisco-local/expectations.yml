@@ -1,0 +1,16 @@
+---
+hosts:
+  h1: 10.20.1.10/24
+  h2: 10.20.4.10/24
+
+positions:
+  h1: {x: 60, y: 200}
+  r1: {x: 240, y: 200}
+  r2: {x: 440, y: 100}
+  r3: {x: 440, y: 300}
+  r4: {x: 640, y: 200}
+  h2: {x: 820, y: 200}
+
+reachability:
+  - {src: h1, dst: h2, expect: allow, protocol: icmp}
+  - {src: h2, dst: h1, expect: allow, protocol: icmp}

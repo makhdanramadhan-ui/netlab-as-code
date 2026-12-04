@@ -352,6 +352,133 @@ def render_routeros_firewall(policy: FirewallPolicy, router: RouterSpec) -> list
     return records
 
 
+def _ios_acl_addr(cidr: str | None) -> str:
+    if not cidr:
+        return "any"
+    net = ip_network(cidr, strict=False)
+    if net.prefixlen == 32:
+        return f"host {net.network_address}"
+    if net.prefixlen == 0:
+        return "any"
+    return f"{net.network_address} {net.hostmask}"
+
+
+def _ios_acl_port(port: str | None) -> str:
+    if not port:
+        return ""
+    if "-" in port:
+        lo, hi = port.split("-", 1)
+        return f"range {lo} {hi}"
+    return f"eq {port}"
+
+
+def _ios_acl_entries_for_rule(
+    rule: FirewallRule,
+    policy: FirewallPolicy,
+    router_name: str,
+) -> tuple[tuple[str, ...], list[str]]:
+    ok_src, src_ifaces, src_subnets = _zone_applies_to_router(
+        rule.src_zone, policy.zones, router_name
+    )
+    ok_dst, _dst_ifaces, dst_subnets = _zone_applies_to_router(
+        rule.dst_zone, policy.zones, router_name
+    )
+    if not ok_src or not ok_dst:
+        return (), []
+
+    ios_action = "permit" if rule.action == "accept" else "deny"
+    ios_proto = "ip" if rule.protocol == "any" else rule.protocol
+    port_clause = _ios_acl_port(rule.port) if rule.protocol in {"tcp", "udp"} else ""
+    effective_src = rule.src_addrs or src_subnets or ("",)
+    effective_dst = rule.dst_addrs or dst_subnets or ("",)
+
+    lines: list[str] = []
+    for src_addr in effective_src:
+        for dst_addr in effective_dst:
+            parts = [ios_action, ios_proto, _ios_acl_addr(src_addr), _ios_acl_addr(dst_addr)]
+            if port_clause:
+                parts.append(port_clause)
+            lines.append(" ".join(parts))
+    return src_ifaces, lines
+
+
+def render_cisco_acls(policy: FirewallPolicy, router: RouterSpec) -> str:
+    acl_lines: dict[str, list[str]] = {}
+    iface_acl: dict[str, str] = {}
+
+    mgmt_ifaces: list[str] = []
+    mgmt_zone = policy.zones.get("mgmt")
+    if mgmt_zone is not None:
+        mgmt_ifaces = list(mgmt_zone.interfaces.get(router.name, ()))
+
+    input_entries: list[str] = []
+    if policy.default_policy.established_related:
+        input_entries.append("permit tcp any any established")
+    for rule in policy.rules:
+        if rule.chain != "input":
+            continue
+        src_ifaces, entries = _ios_acl_entries_for_rule(rule, policy, router.name)
+        if not entries:
+            continue
+        if rule.id:
+            input_entries.append(f"remark {rule.id}")
+        input_entries.extend(entries)
+        for ifname in src_ifaces:
+            iface_acl.setdefault(ifname, "NETLAB_MGMT_IN")
+
+    if input_entries:
+        default_in = "permit" if policy.default_policy.input == "accept" else "deny"
+        input_entries.append(f"{default_in} ip any any")
+        acl_lines["NETLAB_MGMT_IN"] = input_entries
+        for ifname in mgmt_ifaces:
+            iface_acl.setdefault(ifname, "NETLAB_MGMT_IN")
+
+    fwd_by_iface: dict[str, list[str]] = {}
+    global_fwd: list[str] = []
+    for rule in policy.rules:
+        if rule.chain != "forward":
+            continue
+        src_ifaces, entries = _ios_acl_entries_for_rule(rule, policy, router.name)
+        if not entries:
+            continue
+        if src_ifaces:
+            for ifname in src_ifaces:
+                bucket = fwd_by_iface.setdefault(ifname, [])
+                if rule.id:
+                    bucket.append(f"remark {rule.id}")
+                bucket.extend(entries)
+        else:
+            if rule.id:
+                global_fwd.append(f"remark {rule.id}")
+            global_fwd.extend(entries)
+
+    default_fwd = "permit" if policy.default_policy.forward == "accept" else "deny"
+    for ifname, entries in sorted(fwd_by_iface.items()):
+        acl_name = f"NETLAB_FWD_{ifname.replace('/', '_').replace('.', '_')}"
+        full_entries: list[str] = []
+        if policy.default_policy.established_related:
+            full_entries.append("permit tcp any any established")
+        full_entries.extend(entries)
+        full_entries.extend(global_fwd)
+        full_entries.append(f"{default_fwd} ip any any")
+        acl_lines[acl_name] = full_entries
+        iface_acl[ifname] = acl_name
+
+    out: list[str] = []
+    for acl_name, entries in acl_lines.items():
+        out.append(f"ip access-list extended {acl_name}")
+        for entry in entries:
+            out.append(f" {entry}")
+        out.append("!")
+
+    for ifname, acl_name in sorted(iface_acl.items()):
+        out.append(f"interface {ifname}")
+        out.append(f" ip access-group {acl_name} in")
+        out.append("!")
+
+    return "\n".join(out) + ("\n" if out else "")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="netlab.firewall")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -364,6 +491,12 @@ def main(argv: list[str] | None = None) -> int:
     p_nft.add_argument("--firewall", default="")
     p_nft.add_argument("--host-vars", default="")
     p_nft.add_argument("--out", default="")
+
+    p_ios = sub.add_parser("render-cisco-acl")
+    p_ios.add_argument("--router", required=True)
+    p_ios.add_argument("--firewall", default="")
+    p_ios.add_argument("--host-vars", default="")
+    p_ios.add_argument("--out", default="")
 
     args = parser.parse_args(argv)
     fw_path = Path(args.firewall) if args.firewall else default_firewall_file()
@@ -378,14 +511,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Firewall policy valid ({len(policy.rules)} rules)")
         return 0
 
-    if args.command == "render-nft":
+    if args.command in {"render-nft", "render-cisco-acl"}:
         hv_dir = Path(args.host_vars) if args.host_vars else default_host_vars_dir()
         routers = load_routers(hv_dir)
         router = routers.get(args.router)
         if router is None:
             print(f"Unknown router '{args.router}'", file=sys.stderr)
             return 1
-        rendered = render_nftables(policy, router)
+        rendered = (
+            render_nftables(policy, router)
+            if args.command == "render-nft"
+            else render_cisco_acls(policy, router)
+        )
         if args.out:
             out_path = Path(args.out)
             out_path.parent.mkdir(parents=True, exist_ok=True)

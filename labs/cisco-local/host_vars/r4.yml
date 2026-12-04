@@ -1,0 +1,16 @@
+---
+platform: frr
+router_id: 10.255.2.4
+loopback: 10.255.2.4/32
+interfaces:
+  - name: eth1
+    address: 10.20.0.5/31
+    ospf_network: point-to-point
+    ospf_cost: 10
+  - name: eth2
+    address: 10.20.0.7/31
+    ospf_network: point-to-point
+    ospf_cost: 100
+  - name: eth3
+    address: 10.20.4.1/24
+    passive: true

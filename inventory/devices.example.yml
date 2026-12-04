@@ -12,3 +12,15 @@ all:
         ansible_password: "{{ lookup('env', 'ROUTEROS_PASSWORD') }}"
         routeros_api_port: "{{ lookup('env', 'ROUTEROS_API_PORT') | default('8728', true) | int }}"
         routeros_api_ssl: "{{ (lookup('env', 'ROUTEROS_API_SSL') | default('false', true)) | bool }}"
+        # cisco_devices:
+        #   hosts:
+        #     r3:
+        #       ansible_host: 192.0.2.14
+        #   vars:
+        #     ansible_connection: ansible.netcommon.network_cli
+        #     ansible_network_os: cisco.ios.ios
+        #     ansible_user: "{{ lookup('env', 'CISCO_IOS_USER') | default('admin', true) }}"
+        #     ansible_password: "{{ lookup('env', 'CISCO_IOS_PASSWORD') }}"
+        #     ansible_become: true
+        #     ansible_become_method: enable
+        #     ansible_become_password: "{{ lookup('env', 'CISCO_IOS_ENABLE_SECRET') | default(lookup('env', 'CISCO_IOS_PASSWORD'), true) }}"

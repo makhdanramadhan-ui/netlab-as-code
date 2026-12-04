@@ -20,6 +20,7 @@
     nft_conf: "{{ build_dir }}/{{ inventory_hostname }}.nft"
     ros_conf: "{{ build_dir }}/{{ inventory_hostname }}.routeros.rsc"
     ros_template: "{{ (playbook_dir + '/../templates/routeros.rsc.j2') | realpath }}"
+    cisco_conf: "{{ build_dir }}/{{ inventory_hostname }}.cisco_ios.cfg"
     lab_name: "{{ lookup('env', 'NETLAB_LAB') | default('sample', true) }}"
     lab_dir: "{{ (playbook_dir + '/../labs/' + lab_name) | realpath }}"
     container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
@@ -166,3 +167,33 @@
       ansible.builtin.debug:
         var: ap_plan.stdout_lines
       when: (role | default('router')) == 'ap'
+
+    - name: Render Cisco IOS configuration locally
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.cisco_deploy render
+          --host {{ inventory_hostname }}
+          --out {{ cisco_conf }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      delegate_to: localhost
+      changed_when: false
+      when: (platform | default('frr')) == 'cisco_ios'
+
+    - name: Plan Cisco IOS configuration diff
+      cisco.ios.ios_config:
+        src: "{{ cisco_conf }}"
+      check_mode: true
+      diff: true
+      register: cisco_plan
+      when:
+        - (platform | default('frr')) == 'cisco_ios'
+        - (ansible_connection | default('local')) == 'ansible.netcommon.network_cli'
+
+    - name: Show Cisco IOS plan diff
+      ansible.builtin.debug:
+        msg: "{{ cisco_plan.updates | default(['No changes on ' + inventory_hostname]) }}"
+      when:
+        - (platform | default('frr')) == 'cisco_ios'
+        - (ansible_connection | default('local')) == 'ansible.netcommon.network_cli'

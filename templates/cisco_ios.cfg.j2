@@ -1,0 +1,75 @@
+hostname {{ hostname }}
+!
+{% if role == 'switch' %}
+{% for vlan in vlans %}
+vlan {{ vlan.id }}
+ name {{ vlan.name }}
+!
+{% endfor %}
+{% for iface in interfaces %}
+interface {{ iface.name }}
+{% if iface.mode == 'access' %}
+ switchport mode access
+ switchport access vlan {{ iface.access_vlan }}
+{% else %}
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk allowed vlan {{ iface.allowed_vlans | join(',') }}
+{% endif %}
+ no shutdown
+!
+{% endfor %}
+{% else %}
+interface Loopback0
+ ip address {{ loopback | cidr_ip }} {{ loopback | cidr_mask }}
+!
+{% for iface in interfaces %}
+interface {{ iface.name }}
+{% if iface.address %}
+ ip address {{ iface.address | cidr_ip }} {{ iface.address | cidr_mask }}
+{% endif %}
+{% if iface.ospf_network == 'point-to-point' %}
+ ip ospf network point-to-point
+{% endif %}
+{% if iface.ospf_cost is not none %}
+ ip ospf cost {{ iface.ospf_cost }}
+{% endif %}
+ no shutdown
+!
+{% for sub in iface.subinterfaces %}
+interface {{ iface.name }}.{{ sub.vlan_id }}
+ encapsulation dot1Q {{ sub.vlan_id }}
+ ip address {{ sub.address | cidr_ip }} {{ sub.address | cidr_mask }}
+ no shutdown
+!
+{% endfor %}
+{% endfor %}
+router ospf 1
+ router-id {{ router_id }}
+ passive-interface Loopback0
+{% for iface in interfaces %}
+{% if iface.passive %}
+ passive-interface {{ iface.name }}
+{% endif %}
+{% for sub in iface.subinterfaces %}
+{% if sub.passive %}
+ passive-interface {{ iface.name }}.{{ sub.vlan_id }}
+{% endif %}
+{% endfor %}
+{% endfor %}
+ network {{ loopback | cidr_network }} {{ loopback | cidr_wildcard }} area 0
+{% for iface in interfaces %}
+{% if iface.address %}
+ network {{ iface.address | cidr_network }} {{ iface.address | cidr_wildcard }} area 0
+{% endif %}
+{% for sub in iface.subinterfaces %}
+{% if not sub.isolated %}
+ network {{ sub.address | cidr_network }} {{ sub.address | cidr_wildcard }} area 0
+{% endif %}
+{% endfor %}
+{% endfor %}
+!
+{% if firewall_acls %}
+{{ firewall_acls }}{% endif %}
+{% endif %}
+end

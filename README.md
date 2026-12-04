@@ -166,6 +166,24 @@ make verify INVENTORY=devices.yml
 
 The device path was verified against MikroTik RouterOS CHR (`7.18.2`) in CI and has not been run against physical hardware.
 
+## Cisco IOS / IOS XE support
+
+Hosts with `platform: cisco_ios` use the same `labs/<name>/host_vars/` and `firewall.yml` intent as FRR and RouterOS:
+
+- **Generated configuration** ([`templates/cisco_ios.cfg.j2`](templates/cisco_ios.cfg.j2) via `netlab.cisco_deploy`):
+  - **Routing**: `Loopback0`, physical interface IPv4 addresses, `ip ospf network point-to-point`, `ip ospf cost`, dot1Q subinterfaces, and `router ospf 1` (`router-id`, `passive-interface`, `network ... area 0`).
+  - **Switching**: `vlan <id>` definitions, `switchport mode access` with `switchport access vlan`, and `switchport mode trunk` (`802.1Q` encapsulation, allowed VLAN list).
+  - **Firewall**: extended IP ACLs (`NETLAB_MGMT_IN` and `NETLAB_FWD_<iface>`) with `ip access-group ... in` generated from `firewall.yml` via `netlab.firewall.render_cisco_acls`.
+- **Deploying to real Cisco devices**:
+  1. Set credentials in environment variables (`CISCO_IOS_USER`, `CISCO_IOS_PASSWORD`, and optional `CISCO_IOS_ENABLE_SECRET` / `CISCO_IOS_SSH_PORT`) and define the host under `ansible_connection: ansible.netcommon.network_cli` with `ansible_network_os: cisco.ios.ios` (see [`inventory/devices.example.yml`](inventory/devices.example.yml)).
+  2. Run `make plan INVENTORY=<file>` (`cisco.ios.ios_config` in check mode with diff), `make apply INVENTORY=<file>` (saves `show running-config` to `backups/<host>-<timestamp>.cfg` and `flash:netlab-backup.cfg`, applies idempotently, and rolls back via `configure replace flash:netlab-backup.cfg force` if verification fails), and `make verify INVENTORY=<file>` (`netlab.drivers.cisco_ios.CiscoIosDriver` over SSH via `netmiko` + `ntc-templates`).
+- **Verification scope**:
+  - **Verified in CI**: golden-file tests of rendered router and switch configurations, unit tests of the Cisco IOS TextFSM parsers (`show ip ospf neighbor`, `show ip route`, `show interfaces`, `show vlan`, `show interfaces trunk`, `show mac address-table`) against recorded Cisco IOS outputs, mocked SSH driver/backup/rollback tests, and Ansible playbook syntax checks.
+  - **Requires a licensed image or physical hardware**: live SSH `plan`, `apply`, `verify`, and `configure replace` rollback are not run in public CI because Cisco virtual images are licensed.
+- **Optional local live lab**:
+  - [`labs/cisco-local/`](labs/cisco-local/) defines a 4-router topology with `r3` on `kind: cisco_iol` (skipped by CI).
+  - [Cisco Modeling Labs - Free](https://developer.cisco.com/docs/modeling-labs/) ([sign-up](https://mkto.cisco.com/cml-free.html)) is a legal no-cost option (up to 5 active nodes) that includes IOL and IOSv reference platforms. Per Cisco's CML documentation, images bundled with CML or its refplat ISO are licensed only for use within Cisco Modeling Labs and must not be extracted for external use without a separate license; either point `inventory` at a node's management IP inside CML or supply a separately licensed image for containerlab (`cisco_iol` / `cisco_c8000v`).
+
 ## Dashboard
 
 The repository includes a FastAPI backend (`netlab.dashboard`) and a React/TypeScript web UI (`web/`) served as static files from the same process. It exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. Convergence time depends on recent topology changes: CI runs measured `129.49 ms` on a freshly converged lab and `5422.41 ms` immediately after the failover test suite, on the same `r1-eth1--r2-eth1` link.

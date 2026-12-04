@@ -16,6 +16,9 @@ export function formatPlatformLabel(platform?: string): string {
   if (platform === "openwrt") {
     return "OpenWrt";
   }
+  if (platform === "cisco_ios") {
+    return "Cisco IOS";
+  }
   if (!platform || platform === "host") {
     return "Host";
   }
@@ -124,7 +127,9 @@ export function buildGraphElements(
             ? "routeros"
             : role === "ap"
               ? "openwrt"
-              : "host"),
+              : node.kind === "cisco_iol" || node.kind === "cisco_c8000v"
+                ? "cisco_ios"
+                : "host"),
     );
     const summary = neighborMap.get(node.name);
     const fullNeighbors = summary?.full_count ?? 0;

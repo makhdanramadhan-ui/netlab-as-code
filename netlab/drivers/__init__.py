@@ -5,6 +5,7 @@ from pathlib import Path
 
 from netlab.docker import container_name, get_container_prefix
 from netlab.drivers.base import DriverError, RouterDriver, SwitchDriver
+from netlab.drivers.cisco_ios import CiscoIosDriver
 from netlab.drivers.frr import FrrDriver
 from netlab.drivers.routeros import RouterOSDriver
 from netlab.inventory import (
@@ -63,7 +64,7 @@ def get_driver(
     spec = routers.get(node) or switches.get(node)
     if spec is None or spec.platform == "frr":
         return FrrDriver(node, prefix=resolved_prefix)
-    if spec.platform != "routeros":
+    if spec.platform not in {"routeros", "cisco_ios"}:
         raise DriverError(f"Unsupported platform '{spec.platform}' for '{node}'")
 
     inv_file = inventory_path
@@ -73,6 +74,7 @@ def get_driver(
             inv_file = Path(env_inv)
 
     host: str | None = None
+    ssh_port = 22
     port = 8728
     use_ssl = False
     if inv_file is not None and inv_file.exists():
@@ -80,11 +82,27 @@ def get_driver(
         inv_host = inv_hosts.get(node)
         if inv_host is not None:
             host = inv_host.ansible_host
+            ssh_port = inv_host.ansible_port
             port = inv_host.routeros_api_port
             use_ssl = inv_host.routeros_api_ssl
 
     if not host:
         host = _docker_management_ip(node, prefix=resolved_prefix)
+
+    if spec.platform == "cisco_ios":
+        env_ssh_port = os.environ.get("CISCO_IOS_SSH_PORT")
+        if env_ssh_port:
+            ssh_port = int(env_ssh_port)
+        username = os.environ.get("CISCO_IOS_USER") or "admin"
+        password = os.environ.get("CISCO_IOS_PASSWORD") or "admin"
+        secret = os.environ.get("CISCO_IOS_ENABLE_SECRET") or password
+        return CiscoIosDriver(
+            host=host,
+            username=username,
+            password=password,
+            port=ssh_port,
+            secret=secret,
+        )
 
     env_port = os.environ.get("ROUTEROS_API_PORT")
     if env_port:
@@ -105,6 +123,7 @@ def get_driver(
 
 
 __all__ = [
+    "CiscoIosDriver",
     "DriverError",
     "FrrDriver",
     "RouterDriver",

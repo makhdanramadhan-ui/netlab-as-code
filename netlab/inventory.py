@@ -20,7 +20,7 @@ from netlab.models import (
 )
 
 DEFAULT_INVENTORY_DIR = LABS_DIR / "sample" / "host_vars"
-VALID_PLATFORMS = {"frr", "routeros", "openwrt"}
+VALID_PLATFORMS = {"frr", "routeros", "openwrt", "cisco_ios"}
 VALID_ROLES = {"router", "switch", "ap"}
 VALID_PORT_MODES = {"access", "trunk"}
 
@@ -33,6 +33,7 @@ def default_host_vars_dir() -> Path:
 class InventoryHost:
     name: str
     ansible_host: str | None = None
+    ansible_port: int = 22
     routeros_api_port: int = 8728
     routeros_api_ssl: bool = False
 
@@ -197,11 +198,15 @@ def load_inventory_hosts(inventory_path: Path) -> dict[str, InventoryHost]:
             for name, raw_vars in raw_hosts.items():
                 vars_map = raw_vars if isinstance(raw_vars, dict) else {}
                 host_val = vars_map.get("ansible_host")
+                ssh_port_val = vars_map.get("ansible_port", 22)
                 port_val = vars_map.get("routeros_api_port", 8728)
                 ssl_val = vars_map.get("routeros_api_ssl", False)
                 hosts[str(name)] = InventoryHost(
                     name=str(name),
                     ansible_host=str(host_val) if host_val else None,
+                    ansible_port=int(ssh_port_val)
+                    if isinstance(ssh_port_val, int | str) and str(ssh_port_val).isdigit()
+                    else 22,
                     routeros_api_port=int(port_val)
                     if isinstance(port_val, int | str) and str(port_val).isdigit()
                     else 8728,

@@ -40,10 +40,12 @@
     nft_conf: "{{ build_dir }}/{{ inventory_hostname }}.nft"
     ros_conf: "{{ build_dir }}/{{ inventory_hostname }}.routeros.rsc"
     ros_template: "{{ (playbook_dir + '/../templates/routeros.rsc.j2') | realpath }}"
+    cisco_conf: "{{ build_dir }}/{{ inventory_hostname }}.cisco_ios.cfg"
     lab_name: "{{ lookup('env', 'NETLAB_LAB') | default('sample', true) }}"
     lab_dir: "{{ (playbook_dir + '/../labs/' + lab_name) | realpath }}"
     container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
     backup_file: "{{ backups_dir }}/{{ inventory_hostname }}-{{ hostvars['localhost']['backup_ts'] }}.rsc"
+    cisco_backup_file: "{{ backups_dir }}/{{ inventory_hostname }}-{{ hostvars['localhost']['backup_ts'] }}.cfg"
 
   tasks:
     - name: Load router intent from host_vars
@@ -265,3 +267,56 @@
       delegate_to: localhost
       changed_when: "'changed' in ap_apply.stdout and 'unchanged' not in ap_apply.stdout"
       when: (role | default('router')) == 'ap'
+
+    - name: Render Cisco IOS configuration locally
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.cisco_deploy render
+          --host {{ inventory_hostname }}
+          --out {{ cisco_conf }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      delegate_to: localhost
+      changed_when: false
+      when: (platform | default('frr')) == 'cisco_ios'
+
+    - name: Export Cisco IOS running-config backup
+      cisco.ios.ios_command:
+        commands:
+          - show running-config
+      register: cisco_export
+      changed_when: false
+      when:
+        - (platform | default('frr')) == 'cisco_ios'
+        - (ansible_connection | default('local')) == 'ansible.netcommon.network_cli'
+
+    - name: Save Cisco IOS backup file
+      ansible.builtin.copy:
+        content: "{{ cisco_export.stdout[0] }}\n"
+        dest: "{{ cisco_backup_file }}"
+        mode: "0600"
+      delegate_to: localhost
+      changed_when: false
+      when:
+        - (platform | default('frr')) == 'cisco_ios'
+        - (ansible_connection | default('local')) == 'ansible.netcommon.network_cli'
+
+    - name: Print Cisco IOS restore command
+      ansible.builtin.debug:
+        msg: >-
+          Backup saved to {{ cisco_backup_file }}.
+          Restore on device: configure replace flash:netlab-backup.cfg force
+          (or uv run python -m netlab.cisco_deploy rollback --host-name {{ inventory_hostname }})
+      when:
+        - (platform | default('frr')) == 'cisco_ios'
+        - (ansible_connection | default('local')) == 'ansible.netcommon.network_cli'
+
+    - name: Apply Cisco IOS configuration idempotently
+      cisco.ios.ios_config:
+        src: "{{ cisco_conf }}"
+        save_when: modified
+      diff: true
+      when:
+        - (platform | default('frr')) == 'cisco_ios'
+        - (ansible_connection | default('local')) == 'ansible.netcommon.network_cli'

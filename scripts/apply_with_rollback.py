@@ -53,28 +53,48 @@ def main(argv: list[str] | None = None) -> int:
     json_backups: dict[str, Path] = {}
     for name, inv_host in inv_hosts.items():
         spec = devices.get(name)
-        if spec is None or spec.platform != "routeros" or not inv_host.ansible_host:
+        if spec is None or not inv_host.ansible_host:
             continue
-        snap_path = backups_dir / f"{name}-{ts_tag}.json"
-        snap_res = subprocess.run(
-            [
-                "uv",
-                "run",
-                "python",
-                "-m",
-                "netlab.routeros_deploy",
-                "backup",
-                "--router",
-                name,
-                "--inventory",
-                args.inventory,
-                "--backup",
-                str(snap_path),
-            ],
-            check=False,
-        )
-        if snap_res.returncode == 0:
-            json_backups[name] = snap_path
+        if spec.platform == "routeros":
+            snap_path = backups_dir / f"{name}-{ts_tag}.json"
+            snap_res = subprocess.run(
+                [
+                    "uv",
+                    "run",
+                    "python",
+                    "-m",
+                    "netlab.routeros_deploy",
+                    "backup",
+                    "--router",
+                    name,
+                    "--inventory",
+                    args.inventory,
+                    "--backup",
+                    str(snap_path),
+                ],
+                check=False,
+            )
+            if snap_res.returncode == 0:
+                json_backups[name] = snap_path
+        elif spec.platform == "cisco_ios":
+            cfg_path = backups_dir / f"{name}-{ts_tag}.cfg"
+            subprocess.run(
+                [
+                    "uv",
+                    "run",
+                    "python",
+                    "-m",
+                    "netlab.cisco_deploy",
+                    "backup",
+                    "--host-name",
+                    name,
+                    "--inventory",
+                    args.inventory,
+                    "--backup",
+                    str(cfg_path),
+                ],
+                check=False,
+            )
 
     apply_res = subprocess.run(
         ["uv", "run", "ansible-playbook", "-i", args.inventory, "playbooks/apply.yml"],
@@ -97,7 +117,28 @@ def main(argv: list[str] | None = None) -> int:
     print("Verification failed; initiating rollback from pre-apply backups...", file=sys.stderr)
     for name in inv_hosts:
         spec = devices.get(name)
-        if spec is None or spec.platform != "routeros":
+        if spec is None:
+            continue
+        if spec.platform == "cisco_ios":
+            rb = subprocess.run(
+                [
+                    "uv",
+                    "run",
+                    "python",
+                    "-m",
+                    "netlab.cisco_deploy",
+                    "rollback",
+                    "--host-name",
+                    name,
+                    "--inventory",
+                    args.inventory,
+                ],
+                check=False,
+            )
+            if rb.returncode != 0:
+                print(f"Rollback failed for {name}", file=sys.stderr)
+            continue
+        if spec.platform != "routeros":
             continue
         backup = json_backups.get(name) or _latest_backup(backups_dir, name, start_ts)
         if backup is None:

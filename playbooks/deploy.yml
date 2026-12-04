@@ -29,6 +29,7 @@
     nft_conf: "{{ build_dir }}/{{ inventory_hostname }}.nft"
     ros_conf: "{{ build_dir }}/{{ inventory_hostname }}.routeros.rsc"
     ros_template: "{{ (playbook_dir + '/../templates/routeros.rsc.j2') | realpath }}"
+    cisco_conf: "{{ build_dir }}/{{ inventory_hostname }}.cisco_ios.cfg"
     container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
 
   tasks:
@@ -246,3 +247,25 @@
       delegate_to: localhost
       changed_when: "'changed' in ap_apply.stdout and 'unchanged' not in ap_apply.stdout"
       when: (role | default('router')) == 'ap'
+
+    - name: Render Cisco IOS configuration locally
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.cisco_deploy render
+          --host {{ inventory_hostname }}
+          --out {{ cisco_conf }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      delegate_to: localhost
+      changed_when: false
+      when: (platform | default('frr')) == 'cisco_ios'
+
+    - name: Apply Cisco IOS configuration idempotently
+      cisco.ios.ios_config:
+        src: "{{ cisco_conf }}"
+        save_when: modified
+      diff: true
+      when:
+        - (platform | default('frr')) == 'cisco_ios'
+        - (ansible_connection | default('local')) == 'ansible.netcommon.network_cli'

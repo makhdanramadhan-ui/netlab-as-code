@@ -3,6 +3,7 @@ import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types
 import {
   buildGraphElements,
   formatLinkLabel,
+  formatPlatformLabel,
   hasPresetPositions,
   isRouterToRouterLink,
 } from "./topologyGraph";
@@ -130,5 +131,24 @@ describe("topologyGraph", () => {
     expect(sw?.data.label).toBe("sw1 (RouterOS)\nSwitch");
     const edge = els.find((el) => el.group === "edges" && el.data.id === "sw1-ether3--h1-eth1");
     expect(edge?.data.label).toBe("ether3 (VLAN 10)");
+  });
+
+  it("renders Cisco IOS platform labels", () => {
+    expect(formatPlatformLabel("cisco_ios")).toBe("Cisco IOS");
+    const ciscoNodes: NodeStatus[] = [
+      {
+        name: "r3",
+        kind: "cisco_iol",
+        image: "cisco_iol:local-licensed",
+        state: "running",
+        management_ip: "172.20.20.13",
+        platform: "cisco_ios",
+        role: "router",
+      },
+    ];
+    const els = buildGraphElements(ciscoNodes, [], []);
+    const r3 = els.find((el) => el.group === "nodes" && el.data.id === "r3");
+    expect(r3?.data.platform).toBe("Cisco IOS");
+    expect(r3?.data.label).toBe("r3 (Cisco IOS)");
   });
 });

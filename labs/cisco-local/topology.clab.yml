@@ -1,0 +1,43 @@
+---
+name: cisco-local
+
+topology:
+  nodes:
+    r1:
+      kind: linux
+      image: quay.io/frrouting/frr:10.7.1
+      binds:
+        - daemons:/etc/frr/daemons:ro
+    r2:
+      kind: linux
+      image: quay.io/frrouting/frr:10.7.1
+      binds:
+        - daemons:/etc/frr/daemons:ro
+    r3:
+      kind: cisco_iol
+      image: cisco_iol:local-licensed
+    r4:
+      kind: linux
+      image: quay.io/frrouting/frr:10.7.1
+      binds:
+        - daemons:/etc/frr/daemons:ro
+    h1:
+      kind: linux
+      image: ghcr.io/hellt/network-multitool:latest@sha256:a8d96c19e593e227d7b16d320a04256ba00434028f0adb9f7da206bf098c7140
+      exec:
+        - ip addr add 10.20.1.10/24 dev eth1
+        - ip route replace default via 10.20.1.1
+    h2:
+      kind: linux
+      image: ghcr.io/hellt/network-multitool:latest@sha256:a8d96c19e593e227d7b16d320a04256ba00434028f0adb9f7da206bf098c7140
+      exec:
+        - ip addr add 10.20.4.10/24 dev eth1
+        - ip route replace default via 10.20.4.1
+
+  links:
+    - endpoints: ["r1:eth1", "r2:eth1"]
+    - endpoints: ["r1:eth2", "r3:Ethernet0/1"]
+    - endpoints: ["r2:eth2", "r4:eth1"]
+    - endpoints: ["r3:Ethernet0/2", "r4:eth2"]
+    - endpoints: ["r1:eth3", "h1:eth1"]
+    - endpoints: ["r4:eth3", "h2:eth1"]
