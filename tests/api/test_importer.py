@@ -58,6 +58,9 @@ def test_import_config_dir_fixture_infers_links(tmp_path: Path) -> None:
     assert set(res.routers) == {"r1", "r2"}
     topo = yaml.safe_load((res.lab_dir / "topology.clab.yml").read_text(encoding="utf-8"))
     assert {"endpoints": ["r1:eth1", "r2:eth1"]} in topo["topology"]["links"]
+    assert any(
+        "ip link add eth2 type dummy" in cmd for cmd in topo["topology"]["nodes"]["r1"]["exec"]
+    )
 
     routers = load_routers(res.lab_dir / "host_vars")
     assert routers["r1"].interfaces[0].address == "10.20.0.1/30"

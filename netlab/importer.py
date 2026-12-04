@@ -958,6 +958,7 @@ def _generate_lab_files(
         topo_nodes[node] = node_spec
 
     clab_links: list[dict[str, list[str]]] = []
+    cabled_endpoints: set[tuple[str, str]] = set()
     for lnk in links:
         a_node = node_names.get(lnk.a_device)
         b_node = node_names.get(lnk.b_device)
@@ -966,6 +967,22 @@ def _generate_lab_files(
         a_if = iface_maps.get(lnk.a_device, {}).get(lnk.a_port, "eth1")
         b_if = iface_maps.get(lnk.b_device, {}).get(lnk.b_port, "eth1")
         clab_links.append({"endpoints": [f"{a_node}:{a_if}", f"{b_node}:{b_if}"]})
+        cabled_endpoints.add((a_node, a_if))
+        cabled_endpoints.add((b_node, b_if))
+
+    if router_platform == "frr":
+        for raw_name in router_configs:
+            node = node_names[raw_name]
+            exec_cmds = topo_nodes[node].setdefault("exec", [])
+            for dst_if in iface_maps.get(raw_name, {}).values():
+                if (node, dst_if) not in cabled_endpoints:
+                    exec_cmds.append(
+                        f"sh -c 'ip link show {dst_if} >/dev/null 2>&1 || "
+                        f"ip link add {dst_if} type dummy'"
+                    )
+                    exec_cmds.append(f"ip link set {dst_if} up")
+            if not exec_cmds:
+                topo_nodes[node].pop("exec", None)
 
     if router_platform == "frr" and router_nodes:
         (lab_dir / "daemons").write_text(_DAEMONS_TEXT, encoding="utf-8")
