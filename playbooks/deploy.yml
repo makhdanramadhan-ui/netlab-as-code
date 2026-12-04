@@ -10,6 +10,14 @@
         mode: "0755"
       changed_when: false
 
+    - name: Validate firewall policy against management lockout
+      ansible.builtin.command:
+        cmd: "uv run python -m netlab.firewall validate"
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      changed_when: false
+
 - name: Render and apply device configurations
   hosts: all
   gather_facts: false
@@ -84,16 +92,6 @@
         - (platform | default('frr')) == 'frr'
         - remote_sha.rc != 0 or (remote_sha.stdout.split()[0] | default('')) != local_stat.stat.checksum
       changed_when: true
-
-    - name: Validate firewall policy against management lockout
-      ansible.builtin.command:
-        cmd: "uv run python -m netlab.firewall validate"
-        chdir: "{{ (playbook_dir + '/..') | realpath }}"
-      environment:
-        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
-      delegate_to: localhost
-      changed_when: false
-      run_once: true
 
     - name: Render nftables firewall configuration locally
       ansible.builtin.command:
