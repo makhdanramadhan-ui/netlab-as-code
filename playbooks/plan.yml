@@ -73,6 +73,9 @@
           uv run python -m netlab.routeros_deploy plan
           --router {{ inventory_hostname }}
           --host {{ ros_target_host }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
       register: ros_plan
       delegate_to: localhost
       changed_when: false

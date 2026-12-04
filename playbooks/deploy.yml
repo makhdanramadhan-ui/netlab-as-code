@@ -100,6 +100,9 @@
           uv run python -m netlab.routeros_deploy apply
           --router {{ inventory_hostname }}
           --host {{ ros_target_host }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
       register: ros_apply
       delegate_to: localhost
       changed_when: "'changed' in ros_apply.stdout and 'unchanged' not in ros_apply.stdout"

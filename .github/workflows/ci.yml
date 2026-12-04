@@ -218,9 +218,9 @@ jobs:
 
       - name: Plan initial changes
         run: |
-          output=$(make plan INVENTORY=/tmp/devices.yml)
-          echo "$output"
-          echo "$output" | grep -q "loopback0"
+          set -o pipefail
+          make plan INVENTORY=/tmp/devices.yml | tee /tmp/plan_initial.out
+          grep -q "loopback0" /tmp/plan_initial.out
 
       - name: Apply configuration to CHR device
         run: make apply INVENTORY=/tmp/devices.yml
