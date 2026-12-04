@@ -39,7 +39,7 @@ dashboard:
 
 new-lab:
 	@if [ -z "$(NAME)" ]; then echo "Usage: make new-lab NAME=<name>" >&2; exit 1; fi
-	uv run python scripts/new_lab.py --name "$(NAME)"
+	PYTHONPATH=. uv run python scripts/new_lab.py --name "$(NAME)"
 
 import-pkt:
 	@if [ -z "$(FILE)" ] || [ -z "$(NAME)" ]; then echo "Usage: make import-pkt FILE=<path.pkt> NAME=<lab>" >&2; exit 1; fi
