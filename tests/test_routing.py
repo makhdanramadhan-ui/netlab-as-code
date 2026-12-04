@@ -48,19 +48,27 @@ def test_ospf_adjacencies_full(
                 assert iface.name in ifaces and ifaces[iface.name].oper_up
         return
 
+    last_missing: list[str] = []
+
     def all_full() -> bool:
+        missing: list[str] = []
         by_router: dict[str, list[ExpectedAdjacency]] = {}
         for adj in adjacencies:
             by_router.setdefault(adj.router, []).append(adj)
         for router, expected in by_router.items():
-            neighbors = {(n.neighbor_id, n.interface): n.state for n in get_ospf_neighbors(router)}
+            raw_neighbors = get_ospf_neighbors(router)
+            neighbors = {(n.neighbor_id, n.interface): n.state for n in raw_neighbors}
             for adj in expected:
                 state = neighbors.get((adj.peer_router_id, adj.interface), "")
                 if not state.startswith("Full"):
-                    return False
-        return True
+                    missing.append(
+                        f"{router}:{adj.interface}->{adj.peer_router_id} "
+                        f"got={state!r} all={raw_neighbors}"
+                    )
+        last_missing[:] = missing
+        return not missing
 
-    assert wait_until(all_full, timeout=45.0)
+    assert wait_until(all_full, timeout=45.0), f"OSPF adjacencies not Full: {last_missing}"
 
 
 def test_routing_table_reachability(

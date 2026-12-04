@@ -1,5 +1,6 @@
 import argparse
 import difflib
+import json
 import os
 import shlex
 import ssl
@@ -245,7 +246,7 @@ def _resolve_target(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="routeros_deploy")
     sub = parser.add_subparsers(dest="command", required=True)
-    for cmd in ("plan", "apply", "rollback"):
+    for cmd in ("plan", "apply", "backup", "rollback"):
         p = sub.add_parser(cmd)
         p.add_argument("--router", required=True)
         p.add_argument("--host", default="")
@@ -253,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--host-vars", default=str(DEFAULT_INVENTORY_DIR))
         if cmd == "plan":
             p.add_argument("--detailed-exitcode", action="store_true")
-        if cmd == "rollback":
+        if cmd in ("backup", "rollback"):
             p.add_argument("--backup", required=True)
 
     args = parser.parse_args(argv)
@@ -289,9 +290,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.router}: {'changed' if changed else 'unchanged'}")
             return 0
 
+        if args.command == "backup":
+            current, _ = fetch_current_records(api)
+            backup_path = Path(args.backup)
+            backup_path.parent.mkdir(parents=True, exist_ok=True)
+            backup_path.write_text(json.dumps(current, indent=2), encoding="utf-8")
+            print(f"{args.router}: backup saved to {backup_path}")
+            return 0
+
         if args.command == "rollback":
-            backup_text = Path(args.backup).read_text(encoding="utf-8")
-            restored = parse_backup_records(backup_text)
+            backup_path = Path(args.backup)
+            backup_text = backup_path.read_text(encoding="utf-8")
+            if backup_path.suffix == ".json":
+                restored = json.loads(backup_text)
+            else:
+                restored = parse_backup_records(backup_text)
             changed = apply_records(api, restored)
             status_msg = "changed" if changed else "already matched backup"
             print(f"{args.router}: rolled back ({status_msg})")

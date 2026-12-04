@@ -80,11 +80,14 @@ class RouterOSDriver:
             rows = list(api.path("/routing/ospf/neighbor"))
         neighbors: list[OspfNeighbor] = []
         for row in rows:
+            raw_state = str(row.get("state", ""))
+            state = "Full" if raw_state.lower() == "full" else raw_state
+            iface = str(row.get("interface", "")).split("%")[0]
             neighbors.append(
                 OspfNeighbor(
                     neighbor_id=str(row.get("router-id", "")),
-                    state=str(row.get("state", "")),
-                    interface=str(row.get("interface", "")),
+                    state=state,
+                    interface=iface,
                     address=str(row.get("address", "")),
                 )
             )

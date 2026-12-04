@@ -118,8 +118,8 @@ def test_routeros_driver_parses_neighbors_routes_and_interfaces(monkeypatch) -> 
         "/routing/ospf/neighbor": [
             {
                 "router-id": "10.255.0.1",
-                "state": "Full",
-                "interface": "ether2",
+                "state": "full",
+                "interface": "ether2%ospf",
                 "address": "10.0.0.2",
             }
         ],

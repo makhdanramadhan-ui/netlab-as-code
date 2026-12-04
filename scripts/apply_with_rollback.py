@@ -26,6 +26,37 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     start_ts = time.time()
+    inv_hosts = load_inventory_hosts(Path(args.inventory))
+    routers = load_routers()
+    backups_dir = Path("backups")
+    backups_dir.mkdir(parents=True, exist_ok=True)
+    ts_tag = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(start_ts))
+    json_backups: dict[str, Path] = {}
+    for name, inv_host in inv_hosts.items():
+        spec = routers.get(name)
+        if spec is None or spec.platform != "routeros" or not inv_host.ansible_host:
+            continue
+        snap_path = backups_dir / f"{name}-{ts_tag}.json"
+        snap_res = subprocess.run(
+            [
+                "uv",
+                "run",
+                "python",
+                "-m",
+                "netlab.routeros_deploy",
+                "backup",
+                "--router",
+                name,
+                "--inventory",
+                args.inventory,
+                "--backup",
+                str(snap_path),
+            ],
+            check=False,
+        )
+        if snap_res.returncode == 0:
+            json_backups[name] = snap_path
+
     apply_res = subprocess.run(
         ["uv", "run", "ansible-playbook", "-i", args.inventory, "playbooks/apply.yml"],
         check=False,
@@ -44,14 +75,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     print("Verification failed; initiating rollback from pre-apply backups...", file=sys.stderr)
-    inv_hosts = load_inventory_hosts(Path(args.inventory))
-    routers = load_routers()
-    backups_dir = Path("backups")
     for name in inv_hosts:
         spec = routers.get(name)
         if spec is None or spec.platform != "routeros":
             continue
-        backup = _latest_backup(backups_dir, name, start_ts)
+        backup = json_backups.get(name) or _latest_backup(backups_dir, name, start_ts)
         if backup is None:
             print(f"No backup found for {name}; cannot roll back", file=sys.stderr)
             continue
