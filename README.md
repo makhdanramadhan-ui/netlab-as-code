@@ -71,7 +71,7 @@ make up deploy test down
 
 ## Dashboard backend
 
-The repository includes a FastAPI backend (`netlab.dashboard`) that exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. In CI run `47278351320`, measured failover convergence on `r1-eth1--r2-eth1` was `129.49 ms`.
+The repository includes a FastAPI backend (`netlab.dashboard`) that exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. Convergence time depends on recent topology changes: CI runs measured `129.49 ms` on a freshly converged lab and `5422.41 ms` immediately after the failover test suite, on the same `r1-eth1--r2-eth1` link.
 
 Start the server on `127.0.0.1:8080`:
 
