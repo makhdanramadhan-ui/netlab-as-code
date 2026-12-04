@@ -58,8 +58,13 @@ def _attach_error_listeners(page: Page, errors: list[str]) -> None:
     def on_pageerror(err: Exception) -> None:
         errors.append(f"pageerror: {err}")
 
+    def on_response(resp) -> None:
+        if resp.status == 404:
+            errors.append(f"http.404: {resp.url}")
+
     page.on("console", on_console)
     page.on("pageerror", on_pageerror)
+    page.on("response", on_response)
 
 
 def _assert_cytoscape_graph(page: Page, expected_theme: str, expected_nodes: int) -> None:
