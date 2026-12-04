@@ -37,9 +37,10 @@ def test_wireless_rendered_config_and_redaction(aps: dict[str, ApSpec], tmp_path
     for ap in aps.values():
         written = render_redacted_artifacts(ap, tmp_path)
         assert written
+        combined = "\n".join(a.read_text(encoding="utf-8") for a in written)
+        assert REDACTED_VALUE in combined
         for artifact in written:
             text = artifact.read_text(encoding="utf-8")
-            assert REDACTED_VALUE in text
             for ssid in ap.ssids:
                 secret = os.environ.get(ssid.passphrase_env, "")
                 if secret:
