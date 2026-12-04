@@ -108,7 +108,7 @@ def _probe_tcp(src: str, dst_ip: str, port: int, timeout: int = 2) -> bool:
     return res.returncode == 0
 
 
-def _probe_udp(src: str, dst_ip: str, port: int, timeout: int = 2) -> bool:
+def _probe_udp(src: str, dst_ip: str, port: int, timeout: int = 2) -> str:
     res = subprocess.run(
         [
             "docker",
@@ -123,9 +123,11 @@ def _probe_udp(src: str, dst_ip: str, port: int, timeout: int = 2) -> bool:
         check=False,
     )
     combined = f"{res.stdout}\n{res.stderr}".lower()
-    if "refused" in combined or "timed out" in combined or "timeout" in combined:
-        return False
-    return res.returncode == 0
+    if "refused" in combined:
+        return "refused"
+    if res.returncode == 0 and res.stdout.strip():
+        return "responded"
+    return "timeout"
 
 
 def test_reachability(
@@ -161,11 +163,11 @@ def test_reachability(
         assert reach_case.port is not None
         port = reach_case.port
         if reach_case.expect == "allow":
-            assert wait_until(lambda: _probe_udp(reach_case.src, dst_ip, port), timeout=15.0), (
-                f"Expected {reach_case.src} -> {dst_ip}:{port}/udp to be allowed"
-            )
+            assert wait_until(
+                lambda: _probe_udp(reach_case.src, dst_ip, port) == "responded", timeout=15.0
+            ), f"Expected {reach_case.src} -> {dst_ip}:{port}/udp to be allowed"
         else:
-            assert not _probe_udp(reach_case.src, dst_ip, port), (
+            assert _probe_udp(reach_case.src, dst_ip, port) == "timeout", (
                 f"Expected {reach_case.src} -> {dst_ip}:{port}/udp to be denied"
             )
 

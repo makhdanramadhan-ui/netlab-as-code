@@ -38,6 +38,6 @@ add name=backbone area-id=0.0.0.0 instance=default comment="netlab-managed"
 /routing ospf interface-template
 add area=backbone interfaces=loopback0 passive=yes comment="netlab-managed"
 {% for iface in interfaces %}
-add area=backbone interfaces={{ iface.name }}{% if iface.ospf_network == 'point-to-point' %} type=ptp{% endif %}{% if iface.ospf_cost is defined and iface.ospf_cost is not none %} cost={{ iface.ospf_cost }}{% endif %}{% if iface.passive | default(false) %} passive=yes{% endif %} comment="netlab-managed"
+add area=backbone interfaces={{ iface.name }}{% if (iface.ospf_network | default('')) == 'point-to-point' %} type=ptp{% endif %}{% if iface.ospf_cost is defined and iface.ospf_cost is not none %} cost={{ iface.ospf_cost }}{% endif %}{% if iface.passive | default(false) %} passive=yes{% endif %} comment="netlab-managed"
 {% endfor %}
 {% endif %}
