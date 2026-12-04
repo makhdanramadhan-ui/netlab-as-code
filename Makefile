@@ -13,7 +13,7 @@ plan:
 	uv run ansible-playbook -i $(INVENTORY) playbooks/plan.yml
 
 apply:
-	uv run python scripts/apply_with_rollback.py --inventory $(INVENTORY)
+	PYTHONPATH=. uv run python scripts/apply_with_rollback.py --inventory $(INVENTORY)
 
 verify:
 	NETLAB_INVENTORY=$(INVENTORY) uv run pytest -v

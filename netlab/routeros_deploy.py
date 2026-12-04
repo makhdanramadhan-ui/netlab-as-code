@@ -173,7 +173,7 @@ def apply_records(api: Api, desired: dict[str, list[dict[str, Any]]]) -> bool:
         for row in raw_by_section.get(section, []):
             norm = _normalize_record(section, row)
             if norm not in desired_items and ".id" in row:
-                path.remove(**{".id": row[".id"]})
+                path.remove(str(row[".id"]))
 
     current, _ = fetch_current_records(api)
     for section in SECTIONS_ORDER:

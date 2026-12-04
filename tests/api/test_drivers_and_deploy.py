@@ -24,9 +24,8 @@ class _FakePath:
         next_id = f"*{len(self._rows) + 1}"
         self._rows.append({".id": next_id, **kwargs})
 
-    def remove(self, **kwargs: object) -> None:
-        target_id = kwargs.get(".id")
-        self._rows[:] = [r for r in self._rows if r.get(".id") != target_id]
+    def remove(self, *ids: str) -> None:
+        self._rows[:] = [r for r in self._rows if r.get(".id") not in ids]
 
     def update(self, **kwargs: object) -> None:
         target_id = kwargs.get(".id")
