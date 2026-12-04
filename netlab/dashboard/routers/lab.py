@@ -2,7 +2,9 @@ import asyncio
 
 from fastapi import APIRouter, status
 
-from netlab.dashboard.deps import GatewayDep, JobsDep, StateNotifierDep
+from netlab.dashboard.deps import GatewayDep, JobsDep, LabsDirDep, StateNotifierDep
+from netlab.dashboard.errors import ApiError
+from netlab.dashboard.lab_store import find_other_running_lab
 from netlab.dashboard.schemas import (
     ApWirelessResponse,
     ErrorResponse,
@@ -25,6 +27,7 @@ from netlab.dashboard.services import (
     get_switch_vlans,
     set_link_action,
 )
+from netlab.lab import resolve_lab_paths
 
 router = APIRouter(prefix="/api", tags=["lab"])
 
@@ -40,8 +43,17 @@ def read_lab_status(gateway: GatewayDep) -> LabStatusResponse:
     status_code=status.HTTP_202_ACCEPTED,
     responses={409: {"model": ErrorResponse}},
 )
-async def start_lab_up(jobs: JobsDep) -> JobAcceptedResponse:
-    job = jobs.start_job("lab_up", ["make", "up"], mutating=True)
+async def start_lab_up(jobs: JobsDep, labs_dir: LabsDirDep) -> JobAcceptedResponse:
+    active_lab = resolve_lab_paths(labs_dir=labs_dir).name
+    other = find_other_running_lab(active_lab, labs_dir)
+    if other is not None:
+        raise ApiError(
+            409,
+            "other_lab_running",
+            f"Another lab '{other}' is currently running",
+            details={"running_lab": other},
+        )
+    job = jobs.start_job("lab_up", ["make", "up", f"LAB={active_lab}"], mutating=True)
     return JobAcceptedResponse(job_id=job.id, kind=job.kind, status=job.status)
 
 
@@ -51,8 +63,9 @@ async def start_lab_up(jobs: JobsDep) -> JobAcceptedResponse:
     status_code=status.HTTP_202_ACCEPTED,
     responses={409: {"model": ErrorResponse}},
 )
-async def start_lab_deploy(jobs: JobsDep) -> JobAcceptedResponse:
-    job = jobs.start_job("lab_deploy", ["make", "deploy"], mutating=True)
+async def start_lab_deploy(jobs: JobsDep, labs_dir: LabsDirDep) -> JobAcceptedResponse:
+    active_lab = resolve_lab_paths(labs_dir=labs_dir).name
+    job = jobs.start_job("lab_deploy", ["make", "deploy", f"LAB={active_lab}"], mutating=True)
     return JobAcceptedResponse(job_id=job.id, kind=job.kind, status=job.status)
 
 
@@ -62,8 +75,9 @@ async def start_lab_deploy(jobs: JobsDep) -> JobAcceptedResponse:
     status_code=status.HTTP_202_ACCEPTED,
     responses={409: {"model": ErrorResponse}},
 )
-async def start_lab_down(jobs: JobsDep) -> JobAcceptedResponse:
-    job = jobs.start_job("lab_down", ["make", "down"], mutating=True)
+async def start_lab_down(jobs: JobsDep, labs_dir: LabsDirDep) -> JobAcceptedResponse:
+    active_lab = resolve_lab_paths(labs_dir=labs_dir).name
+    job = jobs.start_job("lab_down", ["make", "down", f"LAB={active_lab}"], mutating=True)
     return JobAcceptedResponse(job_id=job.id, kind=job.kind, status=job.status)
 
 

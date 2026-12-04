@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import os
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
@@ -32,12 +33,15 @@ class SubprocessRunner:
         cmd: list[str],
         cwd: Path,
         on_line: Callable[[str], Awaitable[None]],
+        env: dict[str, str] | None = None,
     ) -> int:
+        proc_env = (os.environ | env) if env else None
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             cwd=str(cwd),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
+            env=proc_env,
         )
         assert proc.stdout is not None
         while True:
@@ -62,6 +66,7 @@ class JobRecord:
     output_lines: list[str] = field(default_factory=list)
     subscribers: set[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=set)
     mutating: bool = False
+    result: dict[str, Any] | None = None
 
     def to_detail(self) -> JobDetailResponse:
         return JobDetailResponse(
@@ -74,6 +79,7 @@ class JobRecord:
             exit_code=self.exit_code,
             error=self.error,
             output_lines=list(self.output_lines),
+            result=self.result,
         )
 
 
@@ -123,6 +129,7 @@ class JobManager:
         cmd: list[str],
         mutating: bool = False,
         on_complete: Callable[[int, list[str]], Awaitable[None] | None] | None = None,
+        env: dict[str, str] | None = None,
     ) -> JobRecord:
         if mutating:
             self._check_lab_lock()
@@ -139,7 +146,34 @@ class JobManager:
         if mutating:
             self._active_lab_op = (job_id, kind)
 
-        task = asyncio.create_task(self._execute_job(job, cmd, on_complete))
+        task = asyncio.create_task(self._execute_job(job, cmd, on_complete, env=env))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return job
+
+    def start_fn_job(
+        self,
+        kind: JobKind,
+        fn: Callable[[Callable[[str], Awaitable[None]]], Awaitable[dict[str, Any] | None]],
+        mutating: bool = True,
+        on_complete: Callable[[int, list[str]], Awaitable[None] | None] | None = None,
+    ) -> JobRecord:
+        if mutating:
+            self._check_lab_lock()
+
+        job_id = uuid.uuid4().hex[:12]
+        job = JobRecord(
+            id=job_id,
+            kind=kind,
+            status="queued",
+            created_at=utc_now_iso(),
+            mutating=mutating,
+        )
+        self._jobs[job_id] = job
+        if mutating:
+            self._active_lab_op = (job_id, kind)
+
+        task = asyncio.create_task(self._execute_fn_job(job, fn, on_complete))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return job
@@ -166,10 +200,75 @@ class JobManager:
         if job is not None:
             job.subscribers.discard(queue)
 
+    async def _finalize_job(
+        self,
+        job: JobRecord,
+        exit_code: int,
+        on_complete: Callable[[int, list[str]], Awaitable[None] | None] | None,
+    ) -> None:
+        job.finished_at = utc_now_iso()
+        if job.mutating and self._active_lab_op is not None and self._active_lab_op[0] == job.id:
+            self._active_lab_op = None
+        if on_complete is not None:
+            try:
+                res = on_complete(exit_code, job.output_lines)
+                if asyncio.iscoroutine(res):
+                    await res
+            except Exception as exc:
+                job.error = f"{job.error}; post-hook error: {exc}" if job.error else str(exc)
+                job.status = "failed"
+        status_event = {
+            "type": "status",
+            "status": job.status,
+            "exit_code": job.exit_code,
+            "error": job.error,
+            "result": job.result,
+        }
+        for queue in list(job.subscribers):
+            await queue.put(status_event)
+            await queue.put(None)
+        job.subscribers.clear()
+
     async def _execute_job(
         self,
         job: JobRecord,
         cmd: list[str],
+        on_complete: Callable[[int, list[str]], Awaitable[None] | None] | None,
+        env: dict[str, str] | None = None,
+    ) -> None:
+        job.status = "running"
+        job.started_at = utc_now_iso()
+
+        async def handle_line(line: str) -> None:
+            job.output_lines.append(line)
+            event = {"type": "line", "line": line}
+            for queue in list(job.subscribers):
+                await queue.put(event)
+
+        exit_code = -1
+        try:
+            if env and isinstance(self._runner, SubprocessRunner):
+                exit_code = await self._runner.run(cmd, self._repo_root, handle_line, env=env)
+            else:
+                exit_code = await self._runner.run(cmd, self._repo_root, handle_line)
+            job.exit_code = exit_code
+            job.status = "succeeded" if exit_code == 0 else "failed"
+            if exit_code != 0 and job.error is None:
+                job.error = f"Command exited with code {exit_code}"
+        except asyncio.CancelledError:
+            job.status = "failed"
+            job.error = "Job cancelled"
+            raise
+        except Exception as exc:
+            job.status = "failed"
+            job.error = str(exc)
+        finally:
+            await self._finalize_job(job, exit_code, on_complete)
+
+    async def _execute_fn_job(
+        self,
+        job: JobRecord,
+        fn: Callable[[Callable[[str], Awaitable[None]]], Awaitable[dict[str, Any] | None]],
         on_complete: Callable[[int, list[str]], Awaitable[None] | None] | None,
     ) -> None:
         job.status = "running"
@@ -183,41 +282,18 @@ class JobManager:
 
         exit_code = -1
         try:
-            exit_code = await self._runner.run(cmd, self._repo_root, handle_line)
-            job.exit_code = exit_code
-            job.status = "succeeded" if exit_code == 0 else "failed"
-            if exit_code != 0 and job.error is None:
-                job.error = f"Command exited with code {exit_code}"
+            job.result = await fn(handle_line)
+            exit_code = 0
+            job.exit_code = 0
+            job.status = "succeeded"
         except asyncio.CancelledError:
             job.status = "failed"
             job.error = "Job cancelled"
             raise
         except Exception as exc:
+            exit_code = 1
+            job.exit_code = 1
             job.status = "failed"
             job.error = str(exc)
         finally:
-            job.finished_at = utc_now_iso()
-            if (
-                job.mutating
-                and self._active_lab_op is not None
-                and self._active_lab_op[0] == job.id
-            ):
-                self._active_lab_op = None
-            if on_complete is not None:
-                try:
-                    res = on_complete(exit_code, job.output_lines)
-                    if asyncio.iscoroutine(res):
-                        await res
-                except Exception as exc:
-                    job.error = f"{job.error}; post-hook error: {exc}" if job.error else str(exc)
-                    job.status = "failed"
-            status_event = {
-                "type": "status",
-                "status": job.status,
-                "exit_code": job.exit_code,
-                "error": job.error,
-            }
-            for queue in list(job.subscribers):
-                await queue.put(status_event)
-                await queue.put(None)
-            job.subscribers.clear()
+            await self._finalize_job(job, exit_code, on_complete)

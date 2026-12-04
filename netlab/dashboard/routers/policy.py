@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from netlab.dashboard.deps import DbDep
+from netlab.dashboard.deps import DbDep, LabsDirDep
 from netlab.dashboard.schemas import (
     FirewallDefaultPolicyOut,
     PolicyResponse,
@@ -64,8 +64,8 @@ def _aggregate_outcome(
 
 
 @router.get("", response_model=PolicyResponse)
-def get_policy(db: DbDep) -> PolicyResponse:
-    lab = resolve_lab_paths()
+def get_policy(db: DbDep, labs_dir: LabsDirDep) -> PolicyResponse:
+    lab = resolve_lab_paths(labs_dir=labs_dir)
     if lab.firewall_file.exists():
         policy = load_firewall_policy(lab.firewall_file)
     else:

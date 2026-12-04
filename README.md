@@ -220,10 +220,11 @@ Pages:
 - **Control**: Runs `make up`, `make deploy`, and `make down` with live job output and conflict protection when another lab operation is active.
 - **Chaos**: Measures OSPF failover convergence time for a link on the active path between selectable source and destination hosts, compares old and new paths, displays live link state changes, and records run history.
 
-Build the UI if needed and start the server on `127.0.0.1:8080`:
+Build the UI if needed and start the server on `127.0.0.1:8080` (override with `PORT=<n>` or `NETLAB_PORT` / `NETLAB_HOST`):
 
 ```bash
 make dashboard
+make dashboard PORT=8081
 ```
 
 Because the service executes Docker, `containerlab`, and `ip link` commands against the host lab, it binds exclusively to `127.0.0.1`. See [docs/api.md](docs/api.md) for the complete HTTP and WebSocket API contract.

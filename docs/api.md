@@ -1,8 +1,8 @@
 # Dashboard Backend API Contract
 
-Base URL: `http://127.0.0.1:8080`
+Base URL: `http://127.0.0.1:8080` (configurable via `NETLAB_HOST` and `NETLAB_PORT`, or `make dashboard PORT=<port>`).
 
-The dashboard backend binds strictly to `127.0.0.1`. Interactive OpenAPI schema is available at `GET /openapi.json` and `GET /docs`.
+The dashboard backend binds strictly to `NETLAB_HOST` (default `127.0.0.1`). Interactive OpenAPI schema is available at `GET /openapi.json` and `GET /docs`.
 
 ## Error Envelope
 
@@ -480,3 +480,109 @@ Polls lab state every `1.5` seconds on the server and pushes a JSON snapshot whe
   ]
 }
 ```
+
+### `GET /api/labs`
+
+Lists all labs under `labs/` sorted with examples first, then alphabetically by `name` (`200 OK`).
+
+```json
+[
+  {
+    "name": "branch",
+    "title": "Branch Hub-and-Spoke Lab",
+    "description": "Hub-and-spoke OSPF topology connecting one core router to three branch routers.",
+    "example": true,
+    "source": "example",
+    "nodes": 7,
+    "links": 6,
+    "running": false,
+    "active": false,
+    "has_import_report": false
+  }
+]
+```
+
+### `GET /api/labs/active`
+
+Returns the active lab name and whether its containers are running (`200 OK`).
+
+```json
+{
+  "name": "sample",
+  "running": false
+}
+```
+
+### `PUT /api/labs/active`
+
+Switches the active lab at runtime for all endpoints (`/api/lab`, `/api/routers/*`, `/api/switches/*`, `/api/aps/*`, `/api/policy`, `/api/tests/*`, `/api/chaos/*`, `/ws/state`) and persists the selection in SQLite (`200 OK`).
+
+Request: `{"name": "branch"}`
+
+Errors:
+- `404 lab_not_found`: lab does not exist.
+- `409 job_conflict`: a lab-mutating job is currently running.
+
+### `POST /api/labs`
+
+Creates a new lab from the `minimal` template (`201 Created`).
+
+Request: `{"name": "my-lab", "template": "minimal"}`
+
+Response: `{"name": "my-lab"}`
+
+Errors:
+- `400 invalid_name`: name does not match `^[a-z][a-z0-9-]{1,31}$`.
+- `409 lab_exists`: lab directory already exists.
+
+### `POST /api/labs/import`
+
+Imports a Packet Tracer `.pkt` file or Cisco running-config files (`.cfg`/`.txt`/`.conf` or a `.zip` archive, max 20 MB total) as a background job (`202 Accepted`).
+
+Multipart form fields:
+- `name`: target lab name (`^[a-z][a-z0-9-]{1,31}$`)
+- `kind`: `"pkt"` or `"configs"`
+- `router_platform`: `"frr"` (default) or `"routeros"`
+- `files[]`: one `.pkt`, one or more config files, or one `.zip` archive
+
+Response: `{"job_id": "...", "kind": "lab_import", "status": "queued", "run_id": null}`
+
+Progress lines and final result (`{"name": "...", "unsupported_count": 0, "report_markdown": "..."}`) stream over `WS /ws/jobs/{job_id}` and are available at `GET /api/jobs/{job_id}`.
+
+Errors:
+- `400 invalid_name` / `400 invalid_input`: invalid name, unsupported files, or zip path traversal.
+- `409 lab_exists` / `409 job_conflict`: target lab exists or another lab-mutating job is running.
+- `413 too_large`: upload or extracted archive exceeds 20 MB.
+- `424 pkt_tool_missing`: `packet-tracer-pkt-format` (`pkt`) CLI is not installed.
+
+### `GET /api/labs/{name}/report`
+
+Returns `IMPORT_REPORT.md` for an imported lab (`200 OK`).
+
+Response: `{"markdown": "..."}`
+
+Errors: `404 lab_not_found`, `404 no_report`.
+
+### `GET /api/labs/{name}/files`
+
+Lists editable lab files (`topology.clab.yml`, `host_vars/*.yml`, `firewall.yml`, `expectations.yml`) with paths relative to the repo root (`200 OK`).
+
+```json
+[
+  {
+    "path": "labs/sample/topology.clab.yml",
+    "purpose": "Containerlab topology and node links"
+  }
+]
+```
+
+### `DELETE /api/labs/{name}`
+
+Deletes a non-example, stopped lab directory (`204 No Content`).
+
+Errors:
+- `403 example_lab`: example labs cannot be deleted.
+- `404 lab_not_found`: lab does not exist.
+- `409 lab_running` / `409 job_conflict`: lab containers are running or a lab-mutating job is active.
+
+Note on `POST /api/lab/up`: if a different lab's containers are currently running, returns `409 other_lab_running` with `details.running_lab`.

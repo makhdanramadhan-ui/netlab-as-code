@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, status
 
-from netlab.dashboard.deps import DbDep, JobsDep
+from netlab.dashboard.deps import DbDep, JobsDep, LabsDirDep
 from netlab.dashboard.errors import ApiError
 from netlab.dashboard.jobs import DEFAULT_REPO_ROOT, utc_now_iso
 from netlab.dashboard.schemas import (
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/tests", tags=["tests"])
     status_code=status.HTTP_202_ACCEPTED,
     responses={409: {"model": ErrorResponse}},
 )
-async def run_tests(jobs: JobsDep, db: DbDep) -> JobAcceptedResponse:
+async def run_tests(jobs: JobsDep, db: DbDep, labs_dir: LabsDirDep) -> JobAcceptedResponse:
     run_id = uuid.uuid4().hex[:12]
     build_dir = DEFAULT_REPO_ROOT / ".build"
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -77,14 +77,21 @@ async def run_tests(jobs: JobsDep, db: DbDep) -> JobAcceptedResponse:
         "tests/test_expectations.py",
         f"--junitxml={Path('.build') / f'junit-{run_id}.xml'}",
     ]
-    job = jobs.start_job("tests_run", cmd, mutating=True, on_complete=on_complete)
+    active_lab = resolve_lab_paths(labs_dir=labs_dir).name
+    job = jobs.start_job(
+        "tests_run",
+        cmd,
+        mutating=True,
+        on_complete=on_complete,
+        env={"NETLAB_LAB": active_lab},
+    )
     db.create_test_run(run_id=run_id, job_id=job.id, started_at=job.created_at)
     return JobAcceptedResponse(job_id=job.id, kind=job.kind, status=job.status, run_id=run_id)
 
 
 @router.get("/expectations", response_model=ExpectationsListResponse)
-def list_expectations() -> ExpectationsListResponse:
-    lab = resolve_lab_paths()
+def list_expectations(labs_dir: LabsDirDep) -> ExpectationsListResponse:
+    lab = resolve_lab_paths(labs_dir=labs_dir)
     exp = load_expectations(lab.expectations_file) if lab.expectations_file.exists() else None
     cases: list[ExpectationCaseSummary] = []
     if exp is not None:

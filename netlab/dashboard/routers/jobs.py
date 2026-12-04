@@ -31,12 +31,14 @@ async def stream_job(websocket: WebSocket, job_id: str) -> None:
         for line in lines:
             await websocket.send_json({"type": "line", "line": line})
         if queue is None:
+            finished_job = jobs.get_job(job_id)
             await websocket.send_json(
                 {
                     "type": "status",
                     "status": job_status,
                     "exit_code": exit_code,
-                    "error": jobs.get_job(job_id).error,
+                    "error": finished_job.error,
+                    "result": finished_job.result,
                 }
             )
             await websocket.close()

@@ -9,7 +9,7 @@ import yaml
 from netlab.docker import container_name, get_container_prefix
 from netlab.expectations import LabExpectations, load_expectations
 from netlab.inventory import load_aps, load_routers, load_switches
-from netlab.lab import LABS_DIR, resolve_lab_paths
+from netlab.lab import LABS_DIR, LabPaths, resolve_lab_paths
 from netlab.models import (
     ApSpec,
     InterfaceState,
@@ -159,23 +159,35 @@ class LiveLabGateway:
         inventory_dir: Path | None = None,
         prefix: str | None = None,
         expectations_path: Path | None = None,
+        labs_dir: Path | None = None,
     ) -> None:
-        lab = resolve_lab_paths()
-        self._topology_path = topology_path or lab.topology_file
-        self._inventory_dir = inventory_dir or lab.host_vars_dir
-        self._prefix = prefix or get_container_prefix()
-        self._expectations_path = expectations_path or lab.expectations_file
+        self._topology_path = topology_path
+        self._inventory_dir = inventory_dir
+        self._prefix = prefix
+        self._expectations_path = expectations_path
+        self._labs_dir = labs_dir
+
+    def _lab_paths(self) -> LabPaths:
+        return resolve_lab_paths(labs_dir=self._labs_dir)
+
+    def _active_prefix(self) -> str:
+        if self._prefix is not None:
+            return self._prefix
+        if self._labs_dir is not None:
+            return self._lab_paths().container_prefix
+        return get_container_prefix()
 
     def get_topology_path(self) -> Path:
-        return self._topology_path
+        return self._topology_path or self._lab_paths().topology_file
 
     def load_expectations(self) -> LabExpectations:
-        if not self._expectations_path.exists():
+        exp_path = self._expectations_path or self._lab_paths().expectations_file
+        if not exp_path.exists():
             return LabExpectations()
-        return load_expectations(self._expectations_path)
+        return load_expectations(exp_path)
 
     def list_topology_nodes(self) -> list[TopologyNode]:
-        nodes, _ = parse_topology(self._topology_path)
+        nodes, _ = parse_topology(self.get_topology_path())
         routers = self.load_routers()
         switches = self.load_switches()
         aps = self.load_aps()
@@ -209,22 +221,22 @@ class LiveLabGateway:
         return result
 
     def list_topology_links(self) -> list[TopologyLink]:
-        _, links = parse_topology(self._topology_path)
+        _, links = parse_topology(self.get_topology_path())
         return links
 
     def load_routers(self) -> dict[str, RouterSpec]:
-        return load_routers(self._inventory_dir)
+        return load_routers(self._inventory_dir or self._lab_paths().host_vars_dir)
 
     def load_switches(self) -> dict[str, SwitchSpec]:
-        return load_switches(self._inventory_dir)
+        return load_switches(self._inventory_dir or self._lab_paths().host_vars_dir)
 
     def load_aps(self) -> dict[str, ApSpec]:
-        return load_aps(self._inventory_dir)
+        return load_aps(self._inventory_dir or self._lab_paths().host_vars_dir)
 
     def get_container_runtime(self, node: str) -> ContainerRuntime:
         try:
             result = subprocess.run(
-                ["docker", "inspect", container_name(node, self._prefix)],
+                ["docker", "inspect", container_name(node, self._active_prefix())],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -251,25 +263,25 @@ class LiveLabGateway:
         return ContainerRuntime(state=state, management_ip=mgmt_ip)
 
     def get_interfaces(self, node: str) -> dict[str, InterfaceState]:
-        return get_interfaces(node, prefix=self._prefix)
+        return get_interfaces(node, prefix=self._active_prefix())
 
     def get_ospf_neighbors(self, node: str) -> list[OspfNeighbor]:
-        return get_ospf_neighbors(node, prefix=self._prefix)
+        return get_ospf_neighbors(node, prefix=self._active_prefix())
 
     def get_routes(self, node: str) -> dict[str, list[RouteEntry]]:
-        return get_routes(node, prefix=self._prefix)
+        return get_routes(node, prefix=self._active_prefix())
 
     def get_vlans(self, node: str) -> list[VlanEntry]:
-        return get_vlans(node, prefix=self._prefix)
+        return get_vlans(node, prefix=self._active_prefix())
 
     def get_mac_table(self, node: str) -> list[MacEntry]:
-        return get_mac_table(node, prefix=self._prefix)
+        return get_mac_table(node, prefix=self._active_prefix())
 
     def set_link_state(self, node: str, interface: str, up: bool) -> None:
-        set_link_state(node, interface, up=up, prefix=self._prefix)
+        set_link_state(node, interface, up=up, prefix=self._active_prefix())
 
     def ping(self, host: str, target: str, count: int = 1, timeout: int = 1) -> bool:
-        return ping(host, target, count=count, timeout=timeout, prefix=self._prefix)
+        return ping(host, target, count=count, timeout=timeout, prefix=self._active_prefix())
 
     def traceroute(self, host: str, target: str, max_hops: int = 10) -> str:
-        return traceroute(host, target, max_hops=max_hops, prefix=self._prefix)
+        return traceroute(host, target, max_hops=max_hops, prefix=self._active_prefix())

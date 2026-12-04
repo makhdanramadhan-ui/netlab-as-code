@@ -2,6 +2,7 @@
 
 SUDO := $(shell [ $$(id -u) -eq 0 ] && echo "" || echo "sudo -E")
 LAB ?= sample
+PORT ?= 8080
 LAB_DIR := labs/$(LAB)
 INVENTORY ?= $(LAB_DIR)/hosts.yml
 ROUTER_PLATFORM ?= frr
@@ -35,7 +36,7 @@ lint:
 
 dashboard:
 	@if [ ! -f web/dist/index.html ]; then (cd web && ([ -d node_modules ] || npm ci) && npm run build); fi
-	NETLAB_LAB=$(LAB) uv run uvicorn netlab.dashboard.app:app --host 127.0.0.1 --port 8080
+	NETLAB_LAB=$(LAB) NETLAB_PORT=$(PORT) uv run python -m netlab.dashboard
 
 new-lab:
 	@if [ -z "$(NAME)" ]; then echo "Usage: make new-lab NAME=<name>" >&2; exit 1; fi

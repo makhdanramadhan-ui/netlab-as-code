@@ -1,0 +1,4 @@
+---
+title: Branch Hub-and-Spoke Lab
+description: Hub-and-spoke OSPF topology connecting one core router to three branch routers.
+example: true

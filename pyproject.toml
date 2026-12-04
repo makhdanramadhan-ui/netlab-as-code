@@ -9,6 +9,7 @@ dependencies = [
     "librouteros==4.2.2",
     "netmiko==4.5.0",
     "ntc-templates==7.0.0",
+    "python-multipart>=0.0.34",
     "pyyaml==6.0.2",
     "uvicorn[standard]>=0.55.0",
 ]

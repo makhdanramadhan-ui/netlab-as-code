@@ -21,6 +21,7 @@ PKT_FORMAT_PIP_SPEC = (
     "packet-tracer-pkt-format @ "
     "git+https://github.com/aacanadaa/packet-tracer-pkt-format.git@v3.1.1"
 )
+PKT_INSTALL_COMMAND = f'uv tool install "{PKT_FORMAT_PIP_SPEC}"'
 
 _HOST_IMAGE = (
     "ghcr.io/hellt/network-multitool:latest"
@@ -590,6 +591,12 @@ def parse_cisco_config(text: str, source_name: str) -> ParsedDeviceConfig:
     return cfg
 
 
+def pkt_cli_installed() -> bool:
+    if os.environ.get("NETLAB_PKT_BIN", "").strip():
+        return True
+    return shutil.which("pkt") is not None
+
+
 def _find_pkt_command() -> list[str]:
     env_bin = os.environ.get("NETLAB_PKT_BIN", "").strip()
     if env_bin:
@@ -602,15 +609,20 @@ def _find_pkt_command() -> list[str]:
         return [uv_bin, "run", "--with", PKT_FORMAT_PIP_SPEC, "pkt"]
     raise ImportInputError(
         "Packet Tracer reader 'pkt' not found on PATH and 'uv' is unavailable. "
-        f"Install packet-tracer-pkt-format=={PKT_FORMAT_VERSION} separately."
+        f"Install with: {PKT_INSTALL_COMMAND}"
     )
 
 
-def unpack_pkt(pkt_path: Path, out_dir: Path) -> Path:
+def unpack_pkt(pkt_path: Path, out_dir: Path, timeout_seconds: int = 60) -> Path:
     if not pkt_path.exists() or not pkt_path.is_file():
         raise ImportInputError(f"Input .pkt file not found: {pkt_path}")
     cmd = [*_find_pkt_command(), "unpack", str(pkt_path), "-o", str(out_dir)]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    try:
+        res = subprocess.run(
+            cmd, capture_output=True, text=True, check=False, timeout=timeout_seconds
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ImportInputError(f"Timed out unpacking {pkt_path} after {timeout_seconds}s") from exc
     if res.returncode != 0:
         detail = (res.stderr or res.stdout or "").strip()
         raise ImportInputError(f"Failed to unpack {pkt_path}: {detail}")

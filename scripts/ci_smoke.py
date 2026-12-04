@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -25,6 +26,8 @@ def _print_section(title: str, payload: object) -> None:
 
 
 def main() -> int:
+    host = os.environ.get("NETLAB_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    port = os.environ.get("NETLAB_PORT", "8080").strip() or "8080"
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -32,16 +35,16 @@ def main() -> int:
             "uvicorn",
             "netlab.dashboard.app:app",
             "--host",
-            "127.0.0.1",
+            host,
             "--port",
-            "8080",
+            port,
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
     )
     try:
-        with httpx.Client(base_url="http://127.0.0.1:8080", timeout=60.0) as client:
+        with httpx.Client(base_url=f"http://{host}:{port}", timeout=60.0) as client:
             _wait_ready(client)
 
             lab_resp = client.get("/api/lab")

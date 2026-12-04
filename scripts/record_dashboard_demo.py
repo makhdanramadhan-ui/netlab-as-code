@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -9,7 +10,9 @@ from pathlib import Path
 
 from playwright.sync_api import ConsoleMessage, Locator, Page, sync_playwright
 
-BASE_URL = "http://127.0.0.1:8080"
+DASHBOARD_HOST = os.environ.get("NETLAB_HOST", "127.0.0.1").strip() or "127.0.0.1"
+DASHBOARD_PORT = os.environ.get("NETLAB_PORT", "8080").strip() or "8080"
+BASE_URL = f"http://{DASHBOARD_HOST}:{DASHBOARD_PORT}"
 OUTPUT_DIR = Path("artifacts/demo/dashboard")
 
 CURSOR_INIT_SCRIPT = """
@@ -194,9 +197,9 @@ def main() -> int:
             "uvicorn",
             "netlab.dashboard.app:app",
             "--host",
-            "127.0.0.1",
+            DASHBOARD_HOST,
             "--port",
-            "8080",
+            DASHBOARD_PORT,
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

@@ -1,0 +1,4 @@
+---
+title: Sample Multi-Vendor Lab
+description: Four-router OSPF core with FRR and MikroTik RouterOS plus VLAN switching and firewall policy.
+example: true

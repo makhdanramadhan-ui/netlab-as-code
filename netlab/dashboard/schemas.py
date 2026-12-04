@@ -2,7 +2,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-JobKind = Literal["lab_up", "lab_deploy", "lab_down", "tests_run"]
+JobKind = Literal["lab_up", "lab_deploy", "lab_down", "tests_run", "lab_import"]
 JobStatus = Literal["queued", "running", "succeeded", "failed"]
 
 
@@ -187,6 +187,7 @@ class JobDetailResponse(BaseModel):
     exit_code: int | None = None
     error: str | None = None
     output_lines: list[str] = Field(default_factory=list)
+    result: dict[str, Any] | None = None
 
 
 class TestCaseResult(BaseModel):
@@ -324,3 +325,47 @@ class PolicyResponse(BaseModel):
     latest_run_id: str | None = None
     latest_run_at: str | None = None
     rules: list[PolicyRuleOut]
+
+
+class LabSummaryOut(BaseModel):
+    name: str
+    title: str
+    description: str
+    example: bool
+    source: Literal["example", "user", "imported"]
+    nodes: int
+    links: int
+    running: bool
+    active: bool
+    has_import_report: bool
+
+
+class ActiveLabResponse(BaseModel):
+    name: str
+    running: bool
+
+
+class SwitchActiveLabRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+
+
+class CreateLabRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    template: Literal["minimal"] = "minimal"
+
+
+class CreateLabResponse(BaseModel):
+    name: str
+
+
+class LabReportResponse(BaseModel):
+    markdown: str
+
+
+class LabFileOut(BaseModel):
+    path: str
+    purpose: str

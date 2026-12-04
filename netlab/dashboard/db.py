@@ -53,6 +53,11 @@ CREATE TABLE IF NOT EXISTS chaos_runs (
     created_at TEXT NOT NULL,
     finished_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -71,6 +76,26 @@ class DashboardDB:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    def get_setting(self, key: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM settings WHERE key = ?",
+                (key,),
+            ).fetchone()
+        return str(row["value"]) if row is not None else None
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO settings (key, value)
+                VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (key, value),
+            )
+            self._conn.commit()
 
     def create_test_run(self, run_id: str, job_id: str, started_at: str) -> None:
         with self._lock:
