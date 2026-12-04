@@ -52,11 +52,22 @@ def main() -> int:
             assert len(lab["links"]) == 6, f"Expected 6 links, got {len(lab['links'])}"
             _print_section("GET /api/lab", lab)
 
-            nbr_resp = client.get("/api/routers/r1/ospf-neighbors")
-            nbr_resp.raise_for_status()
-            nbr = nbr_resp.json()
-            assert nbr["router"] == "r1"
-            assert len(nbr["neighbors"]) == 2, f"Expected 2 neighbors on r1, got {nbr}"
+            nbr: dict[str, object] = {}
+            nbr_deadline = time.monotonic() + 45.0
+            while time.monotonic() < nbr_deadline:
+                nbr_resp = client.get("/api/routers/r1/ospf-neighbors")
+                nbr_resp.raise_for_status()
+                nbr = nbr_resp.json()
+                neighbors = nbr.get("neighbors", [])
+                if (
+                    isinstance(neighbors, list)
+                    and len(neighbors) == 2
+                    and all(str(n.get("state", "")).startswith("Full") for n in neighbors)
+                ):
+                    break
+                time.sleep(1.0)
+            assert nbr.get("router") == "r1"
+            assert len(nbr.get("neighbors", [])) == 2, f"Expected 2 neighbors on r1, got {nbr}"
             _print_section("GET /api/routers/r1/ospf-neighbors", nbr)
 
             test_start = client.post("/api/tests/run")
