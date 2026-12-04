@@ -181,8 +181,8 @@ jobs:
           from pathlib import Path
           p = Path("labs/sample/expectations.yml")
           text = p.read_text(encoding="utf-8")
-          old = "- {src: h1, dst: h2, expect: allow, protocol: icmp}"
-          new = "- {src: h1, dst: h2, expect: deny, protocol: icmp}"
+          old = "- {src: h1, dst: h2, expect: allow, protocol: icmp, rule: allow-users-to-remote-icmp}"
+          new = "- {src: h1, dst: h2, expect: deny, protocol: icmp, rule: allow-users-to-remote-icmp}"
           assert old in text
           p.write_text(text.replace(old, new, 1), encoding="utf-8")
           '
