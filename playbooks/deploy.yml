@@ -1,28 +1,30 @@
 ---
+- name: Prepare local build directory
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Ensure build directory exists
+      ansible.builtin.file:
+        path: "{{ (playbook_dir + '/../.build') | realpath }}"
+        state: directory
+        mode: "0755"
+      changed_when: false
+
 - name: Render and apply FRR configuration
   hosts: routers
   gather_facts: false
   vars:
-    build_dir: "{{ playbook_dir }}/../.build"
+    build_dir: "{{ (playbook_dir + '/../.build') | realpath }}"
     rendered_conf: "{{ build_dir }}/{{ inventory_hostname }}.frr.conf"
+    template_src: "{{ (playbook_dir + '/../templates/frr.conf.j2') | realpath }}"
     container_name: "{{ container_prefix }}-{{ inventory_hostname }}"
 
   tasks:
-    - name: Ensure build directory exists
-      ansible.builtin.file:
-        path: "{{ build_dir }}"
-        state: directory
-        mode: "0755"
-      delegate_to: localhost
-      run_once: true
-      changed_when: false
-
     - name: Render FRR configuration locally
       ansible.builtin.template:
-        src: "{{ playbook_dir }}/../templates/frr.conf.j2"
+        src: "{{ template_src }}"
         dest: "{{ rendered_conf }}"
         mode: "0644"
-      register: rendered_file
 
     - name: Read checksum of rendered configuration
       ansible.builtin.stat:
