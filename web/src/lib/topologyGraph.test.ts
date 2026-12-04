@@ -3,15 +3,42 @@ import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types
 import {
   buildGraphElements,
   formatLinkLabel,
-  getNodePosition,
+  hasPresetPositions,
   isRouterToRouterLink,
 } from "./topologyGraph";
 
 describe("topologyGraph", () => {
   const nodes: NodeStatus[] = [
-    { name: "r1", kind: "linux", image: "frr", state: "running", management_ip: "172.20.20.2", platform: "frr" },
-    { name: "r3", kind: "mikrotik_ros", image: "vrnetlab/mikrotik_routeros:7.18.2", state: "running", management_ip: "172.20.20.4", platform: "routeros" },
-    { name: "h1", kind: "linux", image: "multitool", state: "running", management_ip: "172.20.20.6", platform: "host" },
+    {
+      name: "r1",
+      kind: "linux",
+      image: "frr",
+      state: "running",
+      management_ip: "172.20.20.2",
+      platform: "frr",
+      role: "router",
+      position: { x: 430, y: 200 },
+    },
+    {
+      name: "r3",
+      kind: "mikrotik_ros",
+      image: "vrnetlab/mikrotik_routeros:7.18.2",
+      state: "running",
+      management_ip: "172.20.20.4",
+      platform: "routeros",
+      role: "router",
+      position: { x: 610, y: 305 },
+    },
+    {
+      name: "h1",
+      kind: "linux",
+      image: "multitool",
+      state: "running",
+      management_ip: "172.20.20.6",
+      platform: "host",
+      role: "host",
+      position: { x: 20, y: 40 },
+    },
   ];
 
   const links: LinkStatus[] = [
@@ -42,7 +69,8 @@ describe("topologyGraph", () => {
     },
   ];
 
-  it("maps nodes and links into Cytoscape elements with square positions", () => {
+  it("maps nodes and links into Cytoscape elements with optional position hints", () => {
+    expect(hasPresetPositions(nodes)).toBe(true);
     const elements = buildGraphElements(nodes, links, neighbors);
     expect(elements).toHaveLength(5);
 
@@ -50,7 +78,7 @@ describe("topologyGraph", () => {
     expect(r1?.data.label).toBe("r1 (FRR)\n2/2 Full");
     expect(r1?.data.role).toBe("router");
     expect(r1?.data.platform).toBe("FRR");
-    expect(r1?.position).toEqual(getNodePosition("r1", 0));
+    expect(r1?.position).toEqual({ x: 430, y: 200 });
 
     const r3 = elements.find((el) => el.group === "nodes" && el.data.id === "r3");
     expect(r3?.data.label).toBe("r3 (RouterOS)");
@@ -63,7 +91,7 @@ describe("topologyGraph", () => {
     const r1r2 = elements.find((el) => el.group === "edges" && el.data.id === "r1-eth1--r2-eth1");
     expect(r1r2?.data.state).toBe("up");
     expect(r1r2?.data.routerToRouter).toBe(true);
-    expect(r1r2?.data.label).toBe("eth1 - eth1 (cost 10)");
+    expect(r1r2?.data.label).toBe("eth1 - eth1");
   });
 
   it("classifies router-to-router links and formats labels", () => {

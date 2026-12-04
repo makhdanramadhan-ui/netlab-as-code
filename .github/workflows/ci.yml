@@ -159,25 +159,108 @@ jobs:
         run: |
           python3 -c '
           from pathlib import Path
-          p = Path("inventory/host_vars/sw1.yml")
+          p = Path("labs/sample/host_vars/sw1.yml")
           text = p.read_text(encoding="utf-8")
           old = "name: ether4\n    mode: access\n    access_vlan: 10"
           new = "name: ether4\n    mode: access\n    access_vlan: 20"
           p.write_text(text.replace(old, new), encoding="utf-8")
           '
           make deploy
-          if uv run pytest tests/test_switching.py -k test_same_vlan_reachability_and_mac_table; then
+          if uv run pytest tests/test_expectations.py -k "reach[h1->h3:allow]"; then
             echo "Expected broken VLAN membership to fail reachability test"
-            git checkout -- inventory/host_vars/sw1.yml
+            git checkout -- labs/sample/host_vars/sw1.yml
             exit 1
           fi
-          git checkout -- inventory/host_vars/sw1.yml
+          git checkout -- labs/sample/host_vars/sw1.yml
           make deploy
-          uv run pytest tests/test_switching.py -v
+          uv run pytest tests/test_switching.py tests/test_expectations.py -k "test_switch_vlan_membership or h1->h3" -v
+
+      - name: Negative expectation test (wrong expectation fails tests, then restored)
+        run: |
+          python3 -c '
+          from pathlib import Path
+          p = Path("labs/sample/expectations.yml")
+          text = p.read_text(encoding="utf-8")
+          old = "- {src: h1, dst: h2, expect: allow, protocol: icmp}"
+          new = "- {src: h1, dst: h2, expect: deny, protocol: icmp}"
+          assert old in text
+          p.write_text(text.replace(old, new, 1), encoding="utf-8")
+          '
+          if uv run pytest tests/test_expectations.py -k "reach[h1->h2:deny]"; then
+            echo "Expected wrong expectation to fail test_expectations"
+            git checkout -- labs/sample/expectations.yml
+            exit 1
+          fi
+          git checkout -- labs/sample/expectations.yml
 
       - name: Destroy containerlab topology
         if: always()
         run: make down
+
+  branch-ci:
+    needs: build-chr
+    runs-on: ubuntu-latest
+    env:
+      ROUTEROS_USER: admin
+      ROUTEROS_PASSWORD: admin
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Install Ansible collections
+        run: |
+          for i in 1 2 3; do
+            uv run ansible-galaxy collection install -r requirements.yml && break
+            sleep 5
+          done
+
+      - name: Enable KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+          fi
+
+      - name: Load cached RouterOS CHR image
+        uses: actions/cache@v4
+        with:
+          path: /tmp/vrnetlab-cache
+          key: vrnetlab-routeros-7.18.2-v1
+
+      - name: Import RouterOS CHR image into Docker
+        run: docker load -i /tmp/vrnetlab-cache/vr-routeros-7.18.2.tar.gz
+
+      - name: Install containerlab
+        run: curl -sL https://containerlab.dev/setup | sudo -E bash -s "all"
+
+      - name: Deploy branch containerlab topology
+        run: make up LAB=branch
+
+      - name: Apply branch router configurations
+        run: make deploy LAB=branch
+
+      - name: Verify idempotent second deploy on branch lab
+        run: |
+          set -o pipefail
+          make deploy LAB=branch | tee /tmp/branch_deploy2.out
+          if grep -Eq "changed=[1-9]" /tmp/branch_deploy2.out; then
+            echo "Second branch deploy reported changes"
+            exit 1
+          fi
+
+      - name: Run branch lab tests
+        run: make test LAB=branch
+
+      - name: Destroy branch containerlab topology
+        if: always()
+        run: make down LAB=branch
 
   device-ci:
     needs: build-chr
@@ -307,7 +390,7 @@ jobs:
 
       - name: Test automatic rollback on deliberately broken change
         run: |
-          cat > inventory/host_vars/r3.yml <<EOF
+          cat > labs/sample/host_vars/r3.yml <<EOF
           ---
           platform: routeros
           router_id: 10.255.0.3
@@ -318,7 +401,7 @@ jobs:
             echo "Expected broken apply to fail and roll back"
             exit 1
           fi
-          git checkout -- inventory/host_vars/r3.yml
+          git checkout -- labs/sample/host_vars/r3.yml
           plan_after=$(make plan INVENTORY=/tmp/devices.yml)
           echo "$plan_after"
           echo "$plan_after" | grep -q "r3: no changes"
@@ -328,7 +411,7 @@ jobs:
         run: |
           python3 -c '
           from pathlib import Path
-          p = Path("inventory/firewall.yml")
+          p = Path("labs/sample/firewall.yml")
           text = p.read_text(encoding="utf-8")
           lockout = """rules:
             - id: lockout-drop-mgmt
@@ -343,10 +426,10 @@ jobs:
           '
           if make apply INVENTORY=/tmp/devices.yml; then
             echo "Expected lockout-inducing firewall rule to be refused"
-            git checkout -- inventory/firewall.yml
+            git checkout -- labs/sample/firewall.yml
             exit 1
           fi
-          git checkout -- inventory/firewall.yml
+          git checkout -- labs/sample/firewall.yml
           plan_after=$(make plan INVENTORY=/tmp/devices.yml)
           echo "$plan_after"
           echo "$plan_after" | grep -q "r3: no changes"
@@ -383,7 +466,7 @@ jobs:
             exit 1
           fi
           make verify INVENTORY=/tmp/switch-devices.yml
-          cat > inventory/host_vars/sw1.yml <<EOF
+          cat > labs/sample/host_vars/sw1.yml <<EOF
           ---
           role: switch
           platform: routeros
@@ -394,7 +477,7 @@ jobs:
             echo "Expected broken switch apply to fail and roll back"
             exit 1
           fi
-          git checkout -- inventory/host_vars/sw1.yml
+          git checkout -- labs/sample/host_vars/sw1.yml
           sw_plan_after=$(make plan INVENTORY=/tmp/switch-devices.yml)
           echo "$sw_plan_after"
           echo "$sw_plan_after" | grep -q "sw1: no changes"

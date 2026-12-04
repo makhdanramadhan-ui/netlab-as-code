@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from netlab.dashboard.app import create_app
 from netlab.dashboard.topology import ContainerRuntime, TopologyLink, TopologyNode
+from netlab.expectations import FailoverExpectation, LabExpectations
 from netlab.models import (
     ApSpec,
     ApVlanSpec,
@@ -29,6 +30,19 @@ from netlab.models import (
 
 
 class FakeLabGateway:
+    def load_expectations(self) -> LabExpectations:
+        return LabExpectations(
+            hosts={"h1": "10.1.1.10/24", "h2": "10.1.4.10/24"},
+            failover=[
+                FailoverExpectation(
+                    src="h1",
+                    dst="h2",
+                    cut_link="r1-eth1--r2-eth1",
+                    expected_path=["r1", "r3", "r4"],
+                )
+            ],
+        )
+
     def __init__(self, fail_convergence: bool = False) -> None:
         self.fail_convergence = fail_convergence
         self.link_up: dict[tuple[str, str], bool] = {

@@ -42,6 +42,11 @@ class ApWirelessResponse(BaseModel):
     ssids: list[ApSsidOut]
 
 
+class NodePositionOut(BaseModel):
+    x: float
+    y: float
+
+
 class NodeStatus(BaseModel):
     name: str
     kind: str
@@ -52,6 +57,7 @@ class NodeStatus(BaseModel):
     role: Literal["router", "switch", "ap", "host"] = "host"
     port_vlans: dict[str, str] = Field(default_factory=dict)
     ssids: list[ApSsidOut] = Field(default_factory=list)
+    position: NodePositionOut | None = None
 
 
 class SwitchVlanOut(BaseModel):
@@ -213,12 +219,32 @@ class TestRunsListResponse(BaseModel):
     runs: list[TestRunSummary]
 
 
+class ExpectationCaseSummary(BaseModel):
+    kind: str
+    id: str
+    summary: str
+
+
+class ExpectationsListResponse(BaseModel):
+    lab: str
+    cases: list[ExpectationCaseSummary]
+
+
 class ConvergenceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     link_id: str
     restore: bool = True
     timeout_seconds: float = Field(default=45.0, ge=1.0, le=120.0)
+    src_host: str | None = None
+    dst_host: str | None = None
+
+
+class ChaosTargetDefaults(BaseModel):
+    hosts: list[str]
+    default_src: str | None = None
+    default_dst: str | None = None
+    default_link_id: str | None = None
 
 
 class PathSnapshot(BaseModel):

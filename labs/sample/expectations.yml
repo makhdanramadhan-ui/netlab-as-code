@@ -1,0 +1,66 @@
+---
+hosts:
+  h1: 10.1.1.10/24
+  h2: 10.1.4.10/24
+  h3: 10.1.1.11/24
+  h4: 10.1.20.10/24
+  h5: 10.1.30.10/24
+
+positions:
+  h1: {x: 20, y: 40}
+  h3: {x: 20, y: 145}
+  h4: {x: 20, y: 255}
+  h5: {x: 20, y: 360}
+  sw1: {x: 230, y: 200}
+  ap1: {x: 230, y: 365}
+  r1: {x: 430, y: 200}
+  r2: {x: 610, y: 95}
+  r3: {x: 610, y: 305}
+  r4: {x: 790, y: 200}
+  h2: {x: 940, y: 200}
+
+reachability:
+  - {src: h1, dst: h2, expect: allow, protocol: icmp}
+  - {src: h1, dst: h3, expect: allow, protocol: icmp}
+  - {src: h4, dst: h2, expect: allow, protocol: icmp}
+  - {src: h1, dst: 10.1.1.1, expect: allow, protocol: icmp}
+  - {src: h3, dst: 10.1.1.1, expect: allow, protocol: icmp}
+  - {src: h4, dst: 10.1.20.1, expect: allow, protocol: icmp}
+  - {src: h5, dst: 10.1.30.1, expect: allow, protocol: icmp}
+  - {src: h5, dst: h1, expect: deny, protocol: icmp}
+  - {src: h5, dst: h4, expect: deny, protocol: icmp}
+  - {src: h5, dst: h2, expect: deny, protocol: icmp}
+  - {src: h1, dst: h5, expect: deny, protocol: icmp}
+  - {src: h1, dst: h4, expect: allow, protocol: tcp, port: 80}
+  - {src: h3, dst: h4, expect: allow, protocol: tcp, port: 80}
+  - {src: h1, dst: h4, expect: deny, protocol: tcp, port: 22}
+  - {src: h3, dst: h4, expect: deny, protocol: tcp, port: 22}
+  - {src: h1, dst: h4, expect: deny, protocol: tcp, port: 8080}
+  - {src: h1, dst: h4, expect: deny, protocol: udp, port: 9999}
+  - {src: h4, dst: h1, expect: deny, protocol: tcp, port: 80}
+  - {src: h1, dst: 10.1.1.1, expect: deny, protocol: tcp, port: 22}
+  - {src: h1, dst: 10.0.0.3, expect: deny, protocol: tcp, port: 8728}
+  - {src: h1, dst: 10.0.0.3, expect: deny, protocol: tcp, port: 22}
+  - {src: h1, dst: 10.1.1.2, expect: allow, protocol: icmp}
+  - {src: h4, dst: 10.1.20.2, expect: allow, protocol: icmp}
+  - {src: h5, dst: 10.1.30.2, expect: allow, protocol: icmp}
+  - {src: h5, dst: 10.1.1.2, expect: deny, protocol: icmp}
+  - {src: h5, dst: 10.1.20.2, expect: deny, protocol: icmp}
+
+paths:
+  - src: h1
+    dst: h2
+    routers: [r1, r2, r4]
+
+failover:
+  - src: h1
+    dst: h2
+    cut_link: r1-eth1--r2-eth1
+    expected_path: [r1, r3, r4]
+    max_convergence_s: 45.0
+
+vlans:
+  - {host: h1, switch: sw1, port: ether3, vlan_id: 10, gateway: 10.1.1.1}
+  - {host: h3, switch: sw1, port: ether4, vlan_id: 10, gateway: 10.1.1.1}
+  - {host: h4, switch: sw1, port: ether5, vlan_id: 20, gateway: 10.1.20.1}
+  - {host: h5, switch: sw1, port: ether6, vlan_id: 30, gateway: 10.1.30.1}

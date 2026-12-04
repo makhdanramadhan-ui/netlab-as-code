@@ -38,6 +38,11 @@ export interface ApWirelessResponse {
   ssids: ApSsid[];
 }
 
+export interface NodePosition {
+  x: number;
+  y: number;
+}
+
 export interface NodeStatus {
   name: string;
   kind: string;
@@ -48,6 +53,7 @@ export interface NodeStatus {
   role?: "router" | "switch" | "ap" | "host";
   port_vlans?: Record<string, string>;
   ssids?: ApSsid[];
+  position?: NodePosition | null;
 }
 
 export interface SwitchVlan {
@@ -209,10 +215,30 @@ export interface TestRunsListResponse {
   runs: TestRunSummary[];
 }
 
+export interface ExpectationCaseSummary {
+  kind: string;
+  id: string;
+  summary: string;
+}
+
+export interface ExpectationsListResponse {
+  lab: string;
+  cases: ExpectationCaseSummary[];
+}
+
 export interface ConvergenceRequest {
   link_id: string;
   restore: boolean;
   timeout_seconds: number;
+  src_host?: string;
+  dst_host?: string;
+}
+
+export interface ChaosTargetDefaults {
+  hosts: string[];
+  default_src: string | null;
+  default_dst: string | null;
+  default_link_id: string | null;
 }
 
 export interface PathSnapshot {

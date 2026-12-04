@@ -74,7 +74,7 @@ def test_lockout_detected_when_no_admin_hosts_or_default_drop_without_rule() -> 
 
 def test_render_nftables_for_r1() -> None:
     policy = load_firewall_policy(DEFAULT_FIREWALL_FILE)
-    routers = load_routers(Path("inventory/host_vars"))
+    routers = load_routers(Path("labs/sample/host_vars"))
     nft = render_nftables(policy, routers["r1"])
     assert "policy drop;" in nft
     assert "ct state established,related accept" in nft
@@ -85,7 +85,7 @@ def test_render_nftables_for_r1() -> None:
 
 def test_render_routeros_firewall_and_diff_for_r3() -> None:
     policy = load_firewall_policy(DEFAULT_FIREWALL_FILE)
-    routers = load_routers(Path("inventory/host_vars"))
+    routers = load_routers(Path("labs/sample/host_vars"))
     fw = render_routeros_firewall(policy, routers["r3"])
     assert fw[0] == {
         "chain": "input",

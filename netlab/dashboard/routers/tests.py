@@ -8,11 +8,15 @@ from netlab.dashboard.errors import ApiError
 from netlab.dashboard.jobs import DEFAULT_REPO_ROOT, utc_now_iso
 from netlab.dashboard.schemas import (
     ErrorResponse,
+    ExpectationCaseSummary,
+    ExpectationsListResponse,
     JobAcceptedResponse,
     TestRunDetail,
     TestRunsListResponse,
 )
 from netlab.dashboard.services import parse_junit_xml
+from netlab.expectations import load_expectations
+from netlab.lab import resolve_lab_paths
 
 router = APIRouter(prefix="/api/tests", tags=["tests"])
 
@@ -70,11 +74,55 @@ async def run_tests(jobs: JobsDep, db: DbDep) -> JobAcceptedResponse:
         "tests/test_switching.py",
         "tests/test_firewall.py",
         "tests/test_wireless.py",
+        "tests/test_expectations.py",
         f"--junitxml={Path('.build') / f'junit-{run_id}.xml'}",
     ]
     job = jobs.start_job("tests_run", cmd, mutating=True, on_complete=on_complete)
     db.create_test_run(run_id=run_id, job_id=job.id, started_at=job.created_at)
     return JobAcceptedResponse(job_id=job.id, kind=job.kind, status=job.status, run_id=run_id)
+
+
+@router.get("/expectations", response_model=ExpectationsListResponse)
+def list_expectations() -> ExpectationsListResponse:
+    lab = resolve_lab_paths()
+    exp = load_expectations(lab.expectations_file) if lab.expectations_file.exists() else None
+    cases: list[ExpectationCaseSummary] = []
+    if exp is not None:
+        for r in exp.reachability:
+            proto = r.protocol if r.port is None else f"{r.protocol}/{r.port}"
+            cases.append(
+                ExpectationCaseSummary(
+                    kind="reachability",
+                    id=r.test_id,
+                    summary=f"{r.src} -> {r.dst} ({r.expect} {proto})",
+                )
+            )
+        for p in exp.paths:
+            cases.append(
+                ExpectationCaseSummary(
+                    kind="path",
+                    id=p.test_id,
+                    summary=f"{p.src} -> {p.dst} via {' -> '.join(p.routers)}",
+                )
+            )
+        for f in exp.failover:
+            path_str = " -> ".join(f.expected_path)
+            cases.append(
+                ExpectationCaseSummary(
+                    kind="failover",
+                    id=f.test_id,
+                    summary=f"{f.src} -> {f.dst} cut {f.cut_link} -> {path_str}",
+                )
+            )
+        for v in exp.vlans:
+            cases.append(
+                ExpectationCaseSummary(
+                    kind="vlan",
+                    id=v.test_id,
+                    summary=f"{v.host} on VLAN {v.vlan_id}",
+                )
+            )
+    return ExpectationsListResponse(lab=lab.name, cases=cases)
 
 
 @router.get("/runs", response_model=TestRunsListResponse)

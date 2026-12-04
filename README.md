@@ -64,10 +64,10 @@ graph LR
 
 ## How It Works
 
-1. **Topology**: `topology/topology.clab.yml` defines three FRR 10.7.1 router containers (`r1`, `r2`, `r4`), one MikroTik RouterOS 7.18.2 CHR VM via `vrnetlab` (`r3`, `kind: mikrotik_ros`), and two `network-multitool` host containers (`h1`, `h2`).
-2. **Configuration as data**: Per-router `platform`, interfaces, `/31` point-to-point addresses, loopbacks, and OSPF costs live in `inventory/host_vars/*.yml`. Ansible renders `templates/frr.conf.j2` for FRR nodes and `templates/routeros.rsc.j2` for RouterOS nodes from the same data.
-3. **Live state and tests**: `netlab` selects the `FrrDriver` (`docker exec vtysh`) or `RouterOSDriver` (`librouteros` over the RouterOS API, with optional API-SSL) from each router's `platform`. `pytest` runs the same verification suite across both platforms.
-4. **CI**: GitHub Actions runs on every push and pull request to `main` on `ubuntu-latest`: `build-chr` builds and caches the `vrnetlab` RouterOS 7.18.2 CHR image, `lab-ci` runs the mixed FRR/RouterOS lab and UI checks, and `device-ci` exercises the device stage end-to-end against a standalone CHR reached only by management IP.
+1. **Topology**: `labs/sample/topology.clab.yml` defines three FRR 10.7.1 router containers (`r1`, `r2`, `r4`), one MikroTik RouterOS 7.18.2 CHR VM via `vrnetlab` (`r3`, `kind: mikrotik_ros`), and five `network-multitool` host containers (`h1`-`h5`).
+2. **Configuration as data**: Per-router `platform`, interfaces, `/31` point-to-point addresses, loopbacks, and OSPF costs live in `labs/sample/host_vars/*.yml`. Ansible renders `templates/frr.conf.j2` for FRR nodes and `templates/routeros.rsc.j2` for RouterOS nodes from the same data.
+3. **Live state and tests**: `netlab` selects the `FrrDriver` (`docker exec vtysh`) or `RouterOSDriver` (`librouteros` over the RouterOS API, with optional API-SSL) from each router's `platform`. `pytest` runs generic routing/switching/firewall/wireless checks plus parametrized tests generated from `labs/<name>/expectations.yml`.
+4. **CI**: GitHub Actions runs on every push and pull request to `main` on `ubuntu-latest`: `build-chr` builds and caches the `vrnetlab` RouterOS 7.18.2 CHR image, `lab-ci` and `branch-ci` run the `sample` and `branch` topologies live (including negative VLAN and expectation checks), and `device-ci` exercises the device stage end-to-end against a standalone CHR reached only by management IP.
 
 ## Requirements
 
@@ -96,25 +96,25 @@ make up deploy test down
 
 ## Switching and VLANs
 
-Layer 2 intent is defined in `inventory/host_vars/sw1.yml` (`role: switch`, `vlans`, `access` ports with `access_vlan`, and `trunk` ports with `allowed_vlans`), paired with router-on-a-stick 802.1Q subinterfaces on `r1` (`eth3.10`, `eth3.20`, `eth3.30` in `inventory/host_vars/r1.yml`):
+Layer 2 intent is defined in `labs/sample/host_vars/sw1.yml` (`role: switch`, `vlans`, `access` ports with `access_vlan`, and `trunk` ports with `allowed_vlans`), paired with router-on-a-stick 802.1Q subinterfaces on `r1` (`eth3.10`, `eth3.20`, `eth3.30` in `labs/sample/host_vars/r1.yml`):
 
 - **Primary switch platform**: MikroTik RouterOS CHR (`bridge0` with `vlan-filtering=yes`) configured idempotently via `netlab.routeros_deploy` and `templates/routeros.rsc.j2`. Arista cEOS is skipped because pulling its container image requires an Arista account; Nokia SR Linux is skipped to keep CI image cache and runtime focused on the already-cached CHR image.
 - **Routed vs. isolated VLANs**: VLAN 10 (`users`) and VLAN 20 (`servers`) are advertised into OSPF as passive subinterfaces on `r1` and route between each other and `h2`. VLAN 30 (`isolated`) has an `r1` gateway (`10.1.30.1/24`) for local reachability but is omitted from OSPF and blocked from forwarding by Linux `ip rule` `prohibit` policies on `r1`.
-- **Device stage**: `make plan`, `make apply` (with pre-apply backup and automatic rollback), and `make verify` work identically for switches via `inventory/hosts.yml` or a device inventory.
+- **Device stage**: `make plan`, `make apply` (with pre-apply backup and automatic rollback), and `make verify` work identically for switches via `labs/sample/hosts.yml` or a device inventory.
 
 ## Firewall Policy
 
-Vendor-neutral firewall intent lives in `inventory/firewall.yml`:
+Vendor-neutral firewall intent lives in `labs/sample/firewall.yml`:
 
 - **Zones and admin hosts**: `zones` map logical names (`users`, `servers`, `isolated`, `remote`, `core`, `mgmt`) to router interfaces and subnets; `admin_hosts` and `management_ports` define allowed management sources (`172.20.20.1/32`, `172.17.0.1/32` on TCP `22`, `8728`, `8729`).
 - **Ordered rules and default policy**: `rules` are evaluated top-down (`chain`, `src_zone`, `dst_zone`, `protocol`, `port`, `action`), with `default_policy` set to `drop` on `input` and `forward` and `established_related: true` for stateful return traffic.
 - **Rendered targets**: `netlab.firewall` renders `table inet netlab` (`nftables`) for FRR/Linux routers (`r1`, `r2`, `r4`) and ordered `/ip firewall filter` rules via `netlab.routeros_deploy` for MikroTik RouterOS (`r3`). `make plan` prints per-rule diffs for both targets, and `make apply` backups/rollbacks include `/ip firewall filter`.
-- **Live verification (`tests/test_firewall.py`)**: `h4` in the `servers` VLAN (`10.1.20.10`) listens on `80/tcp` and `22/tcp`. Tests open real TCP/UDP sockets to prove `users` (`h1`, `h3`) reach `h4:80/tcp` with return traffic, `users` to `h4:22/tcp` times out (distinguished from `ConnectionRefusedError` on a closed port), unlisted ports and unsolicited `h4 -> h1` connections time out under default deny, and non-admin hosts are blocked from router management ports.
+- **Live verification (`tests/test_expectations.py` and `tests/test_firewall.py`)**: `h4` in the `servers` VLAN (`10.1.20.10`) listens on `80/tcp` and `22/tcp`. Parametrized expectation tests verify `users` (`h1`, `h3`) reach `h4:80/tcp`, `users` to `h4:22/tcp` is denied, unlisted ports and unsolicited `h4 -> h1` connections are blocked under default deny, and non-admin hosts are blocked from router management ports.
 - **Lockout protection**: `validate_no_lockout` checks ordered `input` rules before `make apply` or `netlab.routeros_deploy apply` touches a device and refuses any change that would block `admin_hosts` on `management_ports`. CI verifies this with a negative lockout test against RouterOS CHR.
 
 ## Wireless (Access Points)
 
-Vendor-neutral wireless intent lives in `inventory/host_vars/ap1.yml` (`role: ap`):
+Vendor-neutral wireless intent lives in `labs/sample/host_vars/ap1.yml` (`role: ap`):
 
 - **Intent schema**: `country`, `radios` (`name`, `band`, `channel`, `htmode`), `vlans` (`id`, `name`, `bridge`, `address`), and `ssids` (`name`, `vlan_id`, `security`, `passphrase_env`, `radios`, `guest_isolation`).
 - **Secrets and redaction**: Passphrases are read at apply time from environment variables (`NETLAB_WIFI_CORP_PSK`, `NETLAB_WIFI_GUEST_PSK`) or Ansible Vault and are never committed. Rendered artifacts under `.build/`, `make plan` output, and deploy logs replace passphrases with `***REDACTED***`.
@@ -126,7 +126,7 @@ Vendor-neutral wireless intent lives in `inventory/host_vars/ap1.yml` (`role: ap
 
 ## Deploying to real routers
 
-After verifying intent in the emulated lab, deploy the same `inventory/host_vars/*.yml` definitions to MikroTik RouterOS devices over their management IP:
+After verifying intent in the emulated lab, deploy the same `labs/sample/host_vars/*.yml` definitions to MikroTik RouterOS devices over their management IP:
 
 1. Create an inventory file from `inventory/devices.example.yml`:
 
@@ -189,19 +189,88 @@ make dashboard
 
 Because the service executes Docker, `containerlab`, and `ip link` commands against the host lab, it binds exclusively to `127.0.0.1`. See [docs/api.md](docs/api.md) for the complete HTTP and WebSocket API contract.
 
+## Build your own topology
+
+Topologies are self-contained directories under `labs/<name>/` (`sample` is the default, and `branch` is a hub-and-spoke example with a core FRR router, three branch routers including RouterOS `br3`, and three branch hosts).
+
+### Directory layout
+
+```text
+labs/<name>/
+├── topology.clab.yml    # Containerlab nodes and links (optional labels.position / labels.netlab_x, netlab_y)
+├── daemons              # FRR daemons file mounted into FRR containers
+├── hosts.yml            # Ansible inventory with container_prefix: clab-<name>
+├── host_vars/           # Per-device YAML (routers, switches, APs)
+├── firewall.yml         # Zone-based firewall rules
+└── expectations.yml     # Declarative reachability, path, failover, and VLAN checks
+```
+
+### Scaffold a new lab
+
+```bash
+make new-lab NAME=mylab
+```
+
+This creates `labs/mylab/` with two FRR routers (`r1`, `r2`), two hosts (`h1`, `h2`), a safe firewall policy, and starter expectations. Edit the generated files to match your topology.
+
+### Expectations format
+
+`labs/<name>/expectations.yml` is validated with Pydantic on load and generates parametrized pytest cases (`reach[...]`, `path[...]`, `failover[...]`, `vlan[...]`):
+
+```yaml
+hosts:
+  h1: 10.1.1.10/24
+  h2: 10.1.2.10/24
+
+positions:               # Optional Cytoscape coordinates; omit for automatic layout
+  r1: {x: 200, y: 120}
+
+reachability:
+  - {src: h1, dst: h2, expect: allow, protocol: icmp}
+  - {src: h1, dst: h2, expect: deny, protocol: tcp, port: 22}
+
+paths:
+  - src: h1
+    dst: h2
+    routers: [r1, r2]
+
+failover:
+  - src: h1
+    dst: h2
+    cut_link: r1-eth1--r2-eth1
+    expected_path: [r1, r3, r2]
+    max_convergence_s: 45.0
+
+vlans:
+  - {host: h1, switch: sw1, port: ether3, vlan_id: 10, gateway: 10.1.1.1}
+```
+
+### Run a lab
+
+Pass `LAB=<name>` to any `make` target (`sample` is used when `LAB` is omitted):
+
+```bash
+make up LAB=branch
+make deploy LAB=branch
+make test LAB=branch
+make dashboard LAB=branch
+make down LAB=branch
+```
+
+### Current limits
+
+- Supported platforms in `host_vars` are `frr`, `routeros`, and `openwrt`; hosts in `topology.clab.yml` are expected to provide `ping`, `nc`, and `traceroute` (as in `network-multitool`).
+- If `positions` is omitted (or partial), the dashboard falls back to a deterministic Cytoscape `cose` layout rather than saving manual drag coordinates back to disk.
+- `make plan` and `make apply` on external device inventories still reference `LAB=<name>` (`sample` by default) for `host_vars` and `firewall.yml`.
+
 ## What Each Test Proves
 
-- `test_ospf_adjacencies_full`: Derives every expected OSPF neighbor pair from `inventory/host_vars/*.yml` and verifies each adjacency reaches `Full`.
-- `test_routing_table_reachability`: Verifies every router holds selected routes to all other router loopbacks and both edge LAN prefixes (`10.1.1.0/24` and `10.1.4.0/24`).
-- `test_h1_pings_h2`: Confirms end-to-end ICMP reachability from `h1` (`10.1.1.10`) to `h2` (`10.1.4.10`).
-- `test_primary_path_via_r2`: Confirms `r1` selects `10.0.0.1` (`r2`) as the next hop for `10.1.4.0/24` and `traceroute` from `h1` traverses `r2` rather than `r3`.
-- `test_failover_via_r3`: Brings `r1:eth1` down, verifies `r1` reconverges to `10.0.0.3` (`r3`) and `h1` still reaches `h2`, then restores `r1:eth1` in fixture teardown and waits for `r1-r2` to return to `Full`.
-- `test_switch_vlan_membership`: Queries `sw1` over the RouterOS API (`/interface/bridge/vlan`) and verifies VLANs 10, 20, and 30 match the tagged trunk and untagged access ports in `inventory/host_vars/sw1.yml`.
-- `test_host_vlan_gateways`: Confirms `h1`, `h3`, `h4`, and `h5` each reach their respective VLAN gateway on `r1` (`10.1.1.1`, `10.1.20.1`, `10.1.30.1`).
-- `test_same_vlan_reachability_and_mac_table`: Confirms `h1` reaches `h3` within VLAN 10 and `sw1` learns dynamic MAC entries on VLAN 10 in `/interface/bridge/host`.
-- `test_routed_inter_vlan_reachability`: Confirms `h1` (VLAN 10) reaches `h4` (VLAN 20) via `10.1.1.1` and `h4` reaches `h2` across OSPF.
-- `test_isolated_vlan_blocked`: Confirms `h5` (VLAN 30) reaches its gateway `10.1.30.1` but is blocked from reaching `h1`, `h4`, and `h2` (and vice versa).
-- **CI negative VLAN test**: In `lab-ci`, `sw1` port `ether4` (`h3`) is deliberately moved to VLAN 20, deployed, and verified to fail `test_same_vlan_reachability_and_mac_table` before restoring `sw1.yml` and re-verifying.
+- `test_ospf_adjacencies_full`: Derives every expected OSPF neighbor pair from `labs/<name>/host_vars/*.yml` and verifies each adjacency reaches `Full`.
+- `test_routing_table_reachability`: Verifies every router holds selected routes to all other router loopbacks and edge LAN prefixes.
+- `test_switch_vlan_membership`: Queries switches over the RouterOS API (`/interface/bridge/vlan`) and verifies configured VLANs match tagged trunk and untagged access ports.
+- `test_routeros_firewall_policy_rendered`: Connects to each RouterOS router API and verifies firewall rules render from `labs/<name>/firewall.yml`.
+- `test_expectations.py` (`test_reachability`, `test_paths`, `test_failover`, `test_vlans`): Executes all declarative checks from `labs/<name>/expectations.yml`.
+- **CI negative checks**: `lab-ci` verifies that moving `sw1:ether4` to VLAN 20 breaks `reach[h1->h3:allow]` and that flipping an allowed flow to `expect: deny` in `expectations.yml` fails `test_expectations.py`.
 
 ## Repository Layout
 
@@ -209,28 +278,27 @@ Because the service executes Docker, `containerlab`, and `ip link` commands agai
 .
 ├── .github/workflows/ci.yml
 ├── inventory/
-│   ├── host_vars/
-│   │   ├── r1.yml
-│   │   ├── r2.yml
-│   │   ├── r3.yml
-│   │   └── r4.yml
-│   └── hosts.yml
+│   └── devices.example.yml
+├── labs/
+│   ├── branch/
+│   └── sample/
 ├── netlab/
 │   ├── __init__.py
+│   ├── dashboard/
 │   ├── docker.py
+│   ├── drivers/
+│   ├── expectations.py
+│   ├── firewall.py
 │   ├── inventory.py
+│   ├── lab.py
 │   ├── models.py
-│   └── state.py
+│   ├── routeros_deploy.py
+│   ├── state.py
+│   └── wireless.py
 ├── playbooks/
-│   └── deploy.yml
+├── scripts/
 ├── templates/
-│   └── frr.conf.j2
 ├── tests/
-│   ├── conftest.py
-│   └── test_routing.py
-├── topology/
-│   ├── daemons
-│   └── topology.clab.yml
 ├── LICENSE
 ├── Makefile
 ├── pyproject.toml

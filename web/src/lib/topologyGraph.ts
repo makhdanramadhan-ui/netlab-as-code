@@ -6,27 +6,6 @@ export interface NodePosition {
   y: number;
 }
 
-const SQUARE_LAYOUT: Record<string, NodePosition> = {
-  h1: { x: 20, y: 40 },
-  h3: { x: 20, y: 145 },
-  h4: { x: 20, y: 255 },
-  h5: { x: 20, y: 360 },
-  sw1: { x: 230, y: 200 },
-  ap1: { x: 230, y: 365 },
-  r1: { x: 430, y: 200 },
-  r2: { x: 610, y: 95 },
-  r3: { x: 610, y: 305 },
-  r4: { x: 790, y: 200 },
-  h2: { x: 940, y: 200 },
-};
-
-const LINK_COST_LABELS: Record<string, string> = {
-  "r1-eth1--r2-eth1": "cost 10",
-  "r2-eth2--r4-eth1": "cost 10",
-  "r1-eth2--r3-ether2": "cost 100",
-  "r3-ether3--r4-eth2": "cost 100",
-};
-
 export function formatPlatformLabel(platform?: string): string {
   if (platform === "routeros") {
     return "RouterOS";
@@ -55,7 +34,10 @@ export function isApNode(name: string, role?: string): boolean {
   return role ? role === "ap" : name.startsWith("ap");
 }
 
-export function isRouterToRouterLink(link: LinkStatus): boolean {
+export function isRouterToRouterLink(
+  link: LinkStatus,
+  nodeMap?: Map<string, NodeStatus>,
+): boolean {
   if (link.endpoints.length !== 2) {
     return false;
   }
@@ -63,15 +45,13 @@ export function isRouterToRouterLink(link: LinkStatus): boolean {
   if (!a || !b) {
     return false;
   }
-  return isRouterNode(a.node) && isRouterNode(b.node);
+  const aRole = nodeMap?.get(a.node)?.role;
+  const bRole = nodeMap?.get(b.node)?.role;
+  return isRouterNode(a.node, aRole) && isRouterNode(b.node, bRole);
 }
 
-export function getNodePosition(name: string, index: number): NodePosition {
-  const preset = SQUARE_LAYOUT[name];
-  if (preset) {
-    return preset;
-  }
-  return { x: 140 + index * 120, y: 420 };
+export function hasPresetPositions(nodes: NodeStatus[]): boolean {
+  return nodes.length > 0 && nodes.every((node) => node.position != null);
 }
 
 export function formatLinkLabel(
@@ -82,11 +62,7 @@ export function formatLinkLabel(
   if (!a || !b) {
     return link.id;
   }
-  const cost = LINK_COST_LABELS[link.id];
   const base = `${a.interface} - ${b.interface}`;
-  if (cost) {
-    return `${base} (${cost})`;
-  }
   const aVlan = nodeMap?.get(a.node)?.port_vlans?.[a.interface];
   const bVlan = nodeMap?.get(b.node)?.port_vlans?.[b.interface];
   if (aVlan) {
@@ -132,7 +108,7 @@ export function buildGraphElements(
     nodeMap.set(node.name, node);
   }
 
-  const nodeElements: ElementDefinition[] = nodes.map((node, index) => {
+  const nodeElements: ElementDefinition[] = nodes.map((node) => {
     const role: "router" | "switch" | "ap" | "host" = isSwitchNode(node.name, node.role)
       ? "switch"
       : isApNode(node.name, node.role)
@@ -186,7 +162,7 @@ export function buildGraphElements(
     return {
       group: "nodes",
       data,
-      position: getNodePosition(node.name, index),
+      position: node.position ?? undefined,
     };
   });
 
@@ -200,7 +176,7 @@ export function buildGraphElements(
         target: b!.node,
         label: formatLinkLabel(link, nodeMap),
         state: link.state,
-        routerToRouter: isRouterToRouterLink(link),
+        routerToRouter: isRouterToRouterLink(link, nodeMap),
       };
       return {
         group: "edges",

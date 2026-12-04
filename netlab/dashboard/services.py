@@ -3,9 +3,10 @@ import subprocess
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from ipaddress import ip_interface
+from ipaddress import ip_address, ip_interface, ip_network
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +18,7 @@ from netlab.dashboard.schemas import (
     ApSsidOut,
     ApWirelessResponse,
     ChaosRunSummary,
+    ChaosTargetDefaults,
     ConvergenceRequest,
     ConvergenceResponse,
     LabStatusResponse,
@@ -24,6 +26,7 @@ from netlab.dashboard.schemas import (
     LinkEndpoint,
     LinkStatus,
     NextHopOut,
+    NodePositionOut,
     NodeStatus,
     OspfNeighborOut,
     PathSnapshot,
@@ -42,11 +45,8 @@ from netlab.dashboard.schemas import (
     TestCaseResult,
 )
 from netlab.dashboard.topology import LabGateway, TopologyLink
+from netlab.expectations import ExpectationsError, LabExpectations, resolve_host_ip
 
-TARGET_HOST_SRC = "h1"
-TARGET_HOST_IP = "10.1.4.10"
-TARGET_PREFIX = "10.1.4.0/24"
-PRIMARY_ROUTER = "r1"
 MIN_DOWN_WINDOW_SECONDS = 1.5
 TRACEROUTE_IP_RE = re.compile(r"^\s*\d+\s+(\d+\.\d+\.\d+\.\d+)")
 
@@ -125,6 +125,11 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
                 role=role,
                 port_vlans=port_vlans,
                 ssids=ssids,
+                position=(
+                    NodePositionOut(x=node.position[0], y=node.position[1])
+                    if node.position is not None
+                    else None
+                ),
             )
         )
 
@@ -562,12 +567,80 @@ def _parse_traceroute_hops(output: str) -> list[str]:
     return hops
 
 
-def _capture_path(gateway: LabGateway, router: str = PRIMARY_ROUTER) -> PathSnapshot:
-    nexthops = [ip for ip, _ in _selected_nexthops(gateway, router, TARGET_PREFIX) if ip]
-    trace_out = gateway.traceroute(TARGET_HOST_SRC, TARGET_HOST_IP)
+def _gateway_expectations(gateway: LabGateway) -> LabExpectations:
+    loader = getattr(gateway, "load_expectations", None)
+    if callable(loader):
+        result = loader()
+        if isinstance(result, LabExpectations):
+            return result
+    return LabExpectations()
+
+
+def get_chaos_targets(gateway: LabGateway) -> ChaosTargetDefaults:
+    hosts = [n.name for n in gateway.list_topology_nodes() if n.role == "host"]
+    exp = _gateway_expectations(gateway)
+    if exp.failover:
+        first = exp.failover[0]
+        return ChaosTargetDefaults(
+            hosts=hosts,
+            default_src=first.src,
+            default_dst=first.dst,
+            default_link_id=first.cut_link,
+        )
+    return ChaosTargetDefaults(
+        hosts=hosts,
+        default_src=hosts[0] if hosts else None,
+        default_dst=hosts[1] if len(hosts) > 1 else None,
+        default_link_id=None,
+    )
+
+
+def _find_nearest_router(
+    gateway: LabGateway, start_node: str, router_names: set[str]
+) -> str | None:
+    if start_node in router_names:
+        return start_node
+    adj: dict[str, list[str]] = {}
+    for link in gateway.list_topology_links():
+        adj.setdefault(link.a_node, []).append(link.b_node)
+        adj.setdefault(link.b_node, []).append(link.a_node)
+    visited = {start_node}
+    queue = deque([start_node])
+    while queue:
+        cur = queue.popleft()
+        for nxt in adj.get(cur, []):
+            if nxt in router_names:
+                return nxt
+            if nxt not in visited:
+                visited.add(nxt)
+                queue.append(nxt)
+    return None
+
+
+def _resolve_target_prefix(gateway: LabGateway, dst_ip: str) -> str:
+    addr = ip_address(dst_ip)
+    for router in gateway.load_routers().values():
+        for iface in router.interfaces:
+            if iface.address and addr in ip_network(iface.address, strict=False):
+                return str(ip_interface(iface.address).network)
+            for sub in iface.subinterfaces:
+                if addr in ip_network(sub.address, strict=False):
+                    return str(ip_interface(sub.address).network)
+    return f"{dst_ip}/32"
+
+
+def _capture_path(
+    gateway: LabGateway,
+    router: str,
+    target_prefix: str,
+    src_host: str,
+    dst_ip: str,
+) -> PathSnapshot:
+    nexthops = [ip for ip, _ in _selected_nexthops(gateway, router, target_prefix) if ip]
+    trace_out = gateway.traceroute(src_host, dst_ip)
     return PathSnapshot(
         router=router,
-        prefix=TARGET_PREFIX,
+        prefix=target_prefix,
         nexthops=nexthops,
         traceroute_hops=_parse_traceroute_hops(trace_out),
     )
@@ -598,9 +671,29 @@ def run_convergence_test(
             f"Link '{req.link_id}' must connect two routers for convergence testing",
         )
 
+    targets = get_chaos_targets(gateway)
+    src_host = req.src_host or targets.default_src
+    dst_host = req.dst_host or targets.default_dst
+    if not src_host or not dst_host:
+        raise ApiError(
+            400,
+            "missing_hosts",
+            "Source and destination hosts are required for convergence testing",
+        )
+    exp = _gateway_expectations(gateway)
+    topo_getter = getattr(gateway, "get_topology_path", None)
+    topo_path = topo_getter() if callable(topo_getter) else None
+    try:
+        dst_ip = resolve_host_ip(dst_host, exp, topo_path)
+    except ExpectationsError as exc:
+        raise ApiError(400, "unknown_host", str(exc)) from exc
+
+    primary_router = _find_nearest_router(gateway, src_host, set(routers.keys())) or link.a_node
+    target_prefix = _resolve_target_prefix(gateway, dst_ip)
+
     created_at = utc_now_iso()
     run_id = uuid.uuid4().hex[:12]
-    old_path = _capture_path(gateway, PRIMARY_ROUTER)
+    old_path = _capture_path(gateway, primary_router, target_prefix, src_host, dst_ip)
     a_ip = _router_interface_ip(gateway, link.a_node, link.a_interface)
     b_ip = _router_interface_ip(gateway, link.b_node, link.b_interface)
     path_ips = set(old_path.nexthops) | set(old_path.traceroute_hops)
@@ -609,7 +702,7 @@ def run_convergence_test(
         raise ApiError(
             400,
             "link_not_on_path",
-            f"Link '{req.link_id}' is not on the current h1->h2 primary path",
+            f"Link '{req.link_id}' is not on the current {src_host}->{dst_host} primary path",
             details={
                 "link_id": req.link_id,
                 "nexthops": old_path.nexthops,
@@ -632,21 +725,23 @@ def run_convergence_test(
     try:
         deadline = t0 + req.timeout_seconds
         while time.monotonic() <= deadline:
-            a_nexthops = _selected_nexthops(gateway, link.a_node, TARGET_PREFIX)
+            a_nexthops = _selected_nexthops(gateway, link.a_node, target_prefix)
             uses_failed_link = any(
                 iface == link.a_interface or (b_ip is not None and ip == b_ip)
                 for ip, iface in a_nexthops
             )
             primary_nexthops = (
                 a_nexthops
-                if link.a_node == PRIMARY_ROUTER
-                else _selected_nexthops(gateway, PRIMARY_ROUTER, TARGET_PREFIX)
+                if link.a_node == primary_router
+                else _selected_nexthops(gateway, primary_router, target_prefix)
             )
             if not uses_failed_link and primary_nexthops:
-                if gateway.ping(TARGET_HOST_SRC, TARGET_HOST_IP, count=1, timeout=1):
+                if gateway.ping(src_host, dst_ip, count=1, timeout=1):
                     convergence_ms = round((time.monotonic() - t0) * 1000.0, 2)
                     converged = True
-                    new_path = _capture_path(gateway, PRIMARY_ROUTER)
+                    new_path = _capture_path(
+                        gateway, primary_router, target_prefix, src_host, dst_ip
+                    )
                     break
             time.sleep(0.25)
 
@@ -674,7 +769,7 @@ def run_convergence_test(
                     )
                     current_ips = [
                         ip
-                        for ip, _ in _selected_nexthops(gateway, PRIMARY_ROUTER, TARGET_PREFIX)
+                        for ip, _ in _selected_nexthops(gateway, primary_router, target_prefix)
                         if ip
                     ]
                     path_restored = not old_path.nexthops or set(current_ips) == set(
@@ -684,9 +779,7 @@ def run_convergence_test(
                         if not old_path.traceroute_hops:
                             restored = True
                             break
-                        current_hops = _parse_traceroute_hops(
-                            gateway.traceroute(TARGET_HOST_SRC, TARGET_HOST_IP)
-                        )
+                        current_hops = _parse_traceroute_hops(gateway.traceroute(src_host, dst_ip))
                         if current_hops == old_path.traceroute_hops:
                             restored = True
                             break

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import cytoscape, { type Core } from "cytoscape";
 import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
-import { buildGraphElements } from "../lib/topologyGraph";
+import { buildGraphElements, hasPresetPositions } from "../lib/topologyGraph";
 
 export type TopologySelection =
   | { kind: "node"; id: string }
@@ -173,10 +173,22 @@ export function TopologyGraph({
       return;
     }
     const elements = buildGraphElements(nodes, links, neighbors);
+    const usePreset = hasPresetPositions(nodes);
     cy.batch(() => {
       cy.elements().remove();
       cy.add(elements);
-      cy.layout({ name: "preset" }).run();
+      cy.layout(
+        usePreset
+          ? { name: "preset" }
+          : {
+              name: "cose",
+              animate: false,
+              randomize: false,
+              nodeRepulsion: () => 8000,
+              idealEdgeLength: () => 120,
+              padding: 28,
+            },
+      ).run();
     });
     cy.fit(undefined, 28);
   }, [nodes, links, neighbors]);

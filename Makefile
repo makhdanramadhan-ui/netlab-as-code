@@ -1,28 +1,30 @@
-.PHONY: up deploy test down lint dashboard plan apply verify
+.PHONY: up deploy test down lint dashboard plan apply verify new-lab
 
 SUDO := $(shell [ $$(id -u) -eq 0 ] && echo "" || echo "sudo -E")
-INVENTORY ?= inventory/hosts.yml
+LAB ?= sample
+LAB_DIR := labs/$(LAB)
+INVENTORY ?= $(LAB_DIR)/hosts.yml
 
 up:
-	$(SUDO) containerlab deploy -t topology/topology.clab.yml --reconfigure
+	$(SUDO) containerlab deploy -t $(LAB_DIR)/topology.clab.yml --reconfigure
 
 deploy:
-	uv run ansible-playbook -i inventory/hosts.yml playbooks/deploy.yml
+	NETLAB_LAB=$(LAB) uv run ansible-playbook -i $(INVENTORY) playbooks/deploy.yml
 
 plan:
-	uv run ansible-playbook -i $(INVENTORY) playbooks/plan.yml
+	NETLAB_LAB=$(LAB) uv run ansible-playbook -i $(INVENTORY) playbooks/plan.yml
 
 apply:
-	PYTHONPATH=. uv run python scripts/apply_with_rollback.py --inventory $(INVENTORY)
+	NETLAB_LAB=$(LAB) PYTHONPATH=. uv run python scripts/apply_with_rollback.py --inventory $(INVENTORY) --lab $(LAB)
 
 verify:
-	NETLAB_INVENTORY=$(INVENTORY) uv run pytest -v
+	NETLAB_LAB=$(LAB) NETLAB_INVENTORY=$(INVENTORY) uv run pytest -v
 
 test:
-	uv run pytest -v
+	NETLAB_LAB=$(LAB) uv run pytest -v
 
 down:
-	$(SUDO) containerlab destroy -t topology/topology.clab.yml --cleanup
+	$(SUDO) containerlab destroy -t $(LAB_DIR)/topology.clab.yml --cleanup
 
 lint:
 	uv run ruff check .
@@ -32,4 +34,8 @@ lint:
 
 dashboard:
 	@if [ ! -f web/dist/index.html ]; then (cd web && ([ -d node_modules ] || npm ci) && npm run build); fi
-	uv run uvicorn netlab.dashboard.app:app --host 127.0.0.1 --port 8080
+	NETLAB_LAB=$(LAB) uv run uvicorn netlab.dashboard.app:app --host 127.0.0.1 --port 8080
+
+new-lab:
+	@if [ -z "$(NAME)" ]; then echo "Usage: make new-lab NAME=<name>" >&2; exit 1; fi
+	uv run python scripts/new_lab.py --name "$(NAME)"

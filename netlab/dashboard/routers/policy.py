@@ -7,23 +7,28 @@ from netlab.dashboard.schemas import (
     PolicyRuleOut,
     TestCaseResult,
 )
-from netlab.firewall import DEFAULT_FIREWALL_FILE, load_firewall_policy
+from netlab.firewall import (
+    FirewallDefaultPolicy,
+    FirewallPolicy,
+    default_firewall_file,
+    load_firewall_policy,
+)
 
 router = APIRouter(prefix="/api/policy", tags=["policy"])
 
 RULE_TEST_MAP: dict[str, str] = {
-    "allow-mgmt-admin-ssh": "test_management_access_restricted_to_admin_host",
-    "allow-mgmt-admin-ros-api": "test_management_access_restricted_to_admin_host",
+    "allow-mgmt-admin-ssh": "test_routeros_firewall_policy_rendered",
+    "allow-mgmt-admin-ros-api": "test_routeros_firewall_policy_rendered",
     "allow-core-ospf": "test_ospf_adjacencies_full",
-    "allow-internal-icmp": "test_host_vlan_gateways",
-    "allow-users-to-servers-http": "test_users_allowed_http_and_return_traffic",
-    "deny-users-to-servers-ssh": "test_users_denied_ssh_times_out",
-    "allow-users-to-remote-icmp": "test_h1_pings_h2",
-    "allow-users-to-remote-traceroute": "test_primary_path_via_r2",
-    "allow-servers-to-remote-icmp": "test_routed_inter_vlan_reachability",
-    "allow-core-to-core": "test_h1_pings_h2",
-    "allow-core-to-remote": "test_h1_pings_h2",
-    "allow-remote-to-core": "test_h1_pings_h2",
+    "allow-internal-icmp": "test_vlans[vlan[h1:sw1:vlan10]]",
+    "allow-users-to-servers-http": "test_reachability[reach[h1->h4:allow:tcp/80]]",
+    "deny-users-to-servers-ssh": "test_reachability[reach[h1->h4:deny:tcp/22]]",
+    "allow-users-to-remote-icmp": "test_reachability[reach[h1->h2:allow]]",
+    "allow-users-to-remote-traceroute": "test_paths[path[h1->h2:r1->r2->r4]]",
+    "allow-servers-to-remote-icmp": "test_reachability[reach[h4->h2:allow]]",
+    "allow-core-to-core": "test_reachability[reach[h1->h2:allow]]",
+    "allow-core-to-remote": "test_reachability[reach[h1->h2:allow]]",
+    "allow-remote-to-core": "test_reachability[reach[h1->h2:allow]]",
 }
 
 
@@ -38,7 +43,17 @@ def _observed_text(case: TestCaseResult | None) -> tuple[str, str]:
 
 @router.get("", response_model=PolicyResponse)
 def get_policy(db: DbDep) -> PolicyResponse:
-    policy = load_firewall_policy(DEFAULT_FIREWALL_FILE)
+    fw_file = default_firewall_file()
+    if fw_file.exists():
+        policy = load_firewall_policy(fw_file)
+    else:
+        policy = FirewallPolicy(
+            zones={},
+            admin_hosts=(),
+            management_ports=(),
+            default_policy=FirewallDefaultPolicy(),
+            rules=(),
+        )
     runs = db.list_test_runs(limit=10)
     latest_run = next((r for r in runs if r.status != "running"), None)
     cases_by_name: dict[str, TestCaseResult] = {}
@@ -50,7 +65,7 @@ def get_policy(db: DbDep) -> PolicyResponse:
 
     rules_out: list[PolicyRuleOut] = []
     for idx, rule in enumerate(policy.rules, start=1):
-        test_name = RULE_TEST_MAP.get(rule.id, "test_default_deny_and_stateful_return_only")
+        test_name = RULE_TEST_MAP.get(rule.id, "test_reachability[reach[h4->h1:deny:tcp/80]]")
         case = cases_by_name.get(test_name)
         outcome, observed = _observed_text(case)
         rules_out.append(

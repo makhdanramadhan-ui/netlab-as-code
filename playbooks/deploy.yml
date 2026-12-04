@@ -16,6 +16,7 @@
         chdir: "{{ (playbook_dir + '/..') | realpath }}"
       environment:
         PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+        NETLAB_LAB: "{{ lookup('env', 'NETLAB_LAB') | default('sample', true) }}"
       changed_when: false
 
 - name: Render and apply device configurations

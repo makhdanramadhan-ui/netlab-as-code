@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from netlab import ApSpec, SwitchSpec, get_vlans, load_aps, ping
+from netlab import ApSpec, SwitchSpec, get_vlans, load_aps, load_inventory_hosts
+from netlab.docker import container_name
 from netlab.wireless import (
     REDACTED_VALUE,
     apply_openwrt_container,
@@ -13,7 +14,6 @@ from netlab.wireless import (
     render_redacted_artifacts,
     validate_openwrt_uci,
 )
-from tests.conftest import wait_until
 
 
 @pytest.fixture(scope="session")
@@ -25,8 +25,6 @@ def aps() -> dict[str, ApSpec]:
     inv_path = Path(inv_env)
     if not inv_path.exists():
         return all_aps
-    from netlab import load_inventory_hosts
-
     inv_hosts = load_inventory_hosts(inv_path)
     return {name: spec for name, spec in all_aps.items() if name in inv_hosts}
 
@@ -53,27 +51,30 @@ def test_wireless_rendered_config_and_redaction(aps: dict[str, ApSpec], tmp_path
 def test_wireless_idempotent_apply_and_plan_redaction(
     aps: dict[str, ApSpec], has_lab_hosts: bool
 ) -> None:
-    if not has_lab_hosts or "ap1" not in aps:
+    openwrt_aps = [ap for ap in aps.values() if ap.platform == "openwrt"]
+    if not has_lab_hosts or not openwrt_aps:
         pytest.skip("OpenWrt lab AP container not present in current inventory")
-    ap1 = aps["ap1"]
-    assert plan_openwrt_container(ap1) == []
-    assert apply_openwrt_container(ap1) is False
+    for ap in openwrt_aps:
+        assert plan_openwrt_container(ap) == []
+        assert apply_openwrt_container(ap) is False
 
 
 def test_wireless_guest_isolation_configured(aps: dict[str, ApSpec], has_lab_hosts: bool) -> None:
-    if not has_lab_hosts or "ap1" not in aps:
+    openwrt_aps = [ap for ap in aps.values() if ap.platform == "openwrt"]
+    if not has_lab_hosts or not openwrt_aps:
         pytest.skip("OpenWrt lab AP container not present in current inventory")
-    res = subprocess.run(
-        ["docker", "exec", "clab-netlab-ap1", "uci", "show", "wireless"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    out = res.stdout
-    assert "Corp-Users" in out
-    assert "Corp-Guest" in out
-    assert "isolate='1'" in out
-    assert "isolate='0'" in out
+    for ap in openwrt_aps:
+        res = subprocess.run(
+            ["docker", "exec", container_name(ap.name), "uci", "show", "wireless"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        out = res.stdout
+        for ssid in ap.ssids:
+            assert ssid.name in out
+            expected_iso = "isolate='1'" if ssid.guest_isolation else "isolate='0'"
+            assert expected_iso in out
 
 
 def test_wireless_wired_side_vlan_bridging(
@@ -81,19 +82,13 @@ def test_wireless_wired_side_vlan_bridging(
     switches: dict[str, SwitchSpec],
     has_lab_hosts: bool,
 ) -> None:
-    if not has_lab_hosts or "ap1" not in aps or "sw1" not in switches:
+    if not has_lab_hosts or not aps or not switches:
         pytest.skip("Lab AP and switch containers not present in current inventory")
-
-    sw_vlans = {v.vlan_id: v for v in get_vlans("sw1")}
-    for ssid in aps["ap1"].ssids:
-        assert ssid.vlan_id in sw_vlans
-        assert "ether7" in sw_vlans[ssid.vlan_id].tagged
-
-    assert wait_until(lambda: ping("h1", "10.1.1.2", count=2, timeout=2), timeout=20.0)
-    assert wait_until(lambda: ping("h4", "10.1.20.2", count=2, timeout=2), timeout=20.0)
-    assert wait_until(lambda: ping("h5", "10.1.30.2", count=2, timeout=2), timeout=20.0)
-    assert not ping("h5", "10.1.1.2", count=2, timeout=1)
-    assert not ping("h5", "10.1.20.2", count=2, timeout=1)
+    sw_name = next(iter(switches))
+    sw_vlans = {v.vlan_id: v for v in get_vlans(sw_name)}
+    for ap in aps.values():
+        for ssid in ap.ssids:
+            assert ssid.vlan_id in sw_vlans
 
 
 def test_over_the_air_association() -> None:

@@ -6,8 +6,10 @@ from typing import Protocol
 
 import yaml
 
-from netlab.docker import CONTAINER_PREFIX, container_name
-from netlab.inventory import DEFAULT_INVENTORY_DIR, load_aps, load_routers, load_switches
+from netlab.docker import container_name, get_container_prefix
+from netlab.expectations import LabExpectations, load_expectations
+from netlab.inventory import load_aps, load_routers, load_switches
+from netlab.lab import LABS_DIR, resolve_lab_paths
 from netlab.models import (
     ApSpec,
     InterfaceState,
@@ -29,9 +31,7 @@ from netlab.state import (
     traceroute,
 )
 
-DEFAULT_TOPOLOGY_PATH = (
-    Path(__file__).resolve().parent.parent.parent / "topology" / "topology.clab.yml"
-)
+DEFAULT_TOPOLOGY_PATH = LABS_DIR / "sample" / "topology.clab.yml"
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,7 @@ class TopologyNode:
     image: str
     platform: str = "host"
     role: str = "host"
+    position: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,10 @@ class LabGateway(Protocol):
 
     def load_aps(self) -> dict[str, ApSpec]: ...
 
+    def load_expectations(self) -> LabExpectations: ...
+
+    def get_topology_path(self) -> Path: ...
+
     def get_container_runtime(self, node: str) -> ContainerRuntime: ...
 
     def get_interfaces(self, node: str) -> dict[str, InterfaceState]: ...
@@ -92,18 +97,40 @@ def make_link_id(a_node: str, a_interface: str, b_node: str, b_interface: str) -
     return f"{a_node}-{a_interface}--{b_node}-{b_interface}"
 
 
+def _parse_label_position(spec: dict[str, object]) -> tuple[float, float] | None:
+    labels = spec.get("labels")
+    if not isinstance(labels, dict):
+        return None
+    if "netlab_x" in labels and "netlab_y" in labels:
+        try:
+            return (float(labels["netlab_x"]), float(labels["netlab_y"]))
+        except (TypeError, ValueError):
+            return None
+    pos_str = labels.get("position")
+    if isinstance(pos_str, str) and "," in pos_str:
+        parts = pos_str.split(",", 1)
+        try:
+            return (float(parts[0].strip()), float(parts[1].strip()))
+        except ValueError:
+            return None
+    return None
+
+
 def parse_topology(
-    topology_path: Path = DEFAULT_TOPOLOGY_PATH,
+    topology_path: Path | None = None,
 ) -> tuple[list[TopologyNode], list[TopologyLink]]:
-    data = yaml.safe_load(topology_path.read_text(encoding="utf-8"))
+    resolved_path = topology_path or resolve_lab_paths().topology_file
+    data = yaml.safe_load(resolved_path.read_text(encoding="utf-8"))
     topo = data.get("topology", {})
     nodes: list[TopologyNode] = []
     for name, spec in topo.get("nodes", {}).items():
+        spec_map = spec if isinstance(spec, dict) else {}
         nodes.append(
             TopologyNode(
                 name=name,
-                kind=str(spec.get("kind", "")),
-                image=str(spec.get("image", "")),
+                kind=str(spec_map.get("kind", "")),
+                image=str(spec_map.get("image", "")),
+                position=_parse_label_position(spec_map),
             )
         )
     links: list[TopologyLink] = []
@@ -128,19 +155,31 @@ def parse_topology(
 class LiveLabGateway:
     def __init__(
         self,
-        topology_path: Path = DEFAULT_TOPOLOGY_PATH,
-        inventory_dir: Path = DEFAULT_INVENTORY_DIR,
-        prefix: str = CONTAINER_PREFIX,
+        topology_path: Path | None = None,
+        inventory_dir: Path | None = None,
+        prefix: str | None = None,
+        expectations_path: Path | None = None,
     ) -> None:
-        self._topology_path = topology_path
-        self._inventory_dir = inventory_dir
-        self._prefix = prefix
+        lab = resolve_lab_paths()
+        self._topology_path = topology_path or lab.topology_file
+        self._inventory_dir = inventory_dir or lab.host_vars_dir
+        self._prefix = prefix or get_container_prefix()
+        self._expectations_path = expectations_path or lab.expectations_file
+
+    def get_topology_path(self) -> Path:
+        return self._topology_path
+
+    def load_expectations(self) -> LabExpectations:
+        if not self._expectations_path.exists():
+            return LabExpectations()
+        return load_expectations(self._expectations_path)
 
     def list_topology_nodes(self) -> list[TopologyNode]:
         nodes, _ = parse_topology(self._topology_path)
         routers = self.load_routers()
         switches = self.load_switches()
         aps = self.load_aps()
+        exp = self.load_expectations()
         result: list[TopologyNode] = []
         for node in nodes:
             if node.name in routers:
@@ -155,6 +194,8 @@ class LiveLabGateway:
             else:
                 platform = "host"
                 role = "host"
+            hint = exp.positions.get(node.name)
+            pos = (hint.x, hint.y) if hint is not None else node.position
             result.append(
                 TopologyNode(
                     name=node.name,
@@ -162,6 +203,7 @@ class LiveLabGateway:
                     image=node.image,
                     platform=platform,
                     role=role,
+                    position=pos,
                 )
             )
         return result

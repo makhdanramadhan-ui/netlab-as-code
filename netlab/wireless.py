@@ -12,8 +12,8 @@ from librouteros import connect
 from librouteros.api import Api
 from librouteros.exceptions import LibRouterosError
 
-from netlab.docker import CONTAINER_PREFIX, container_name
-from netlab.inventory import DEFAULT_INVENTORY_DIR, load_aps, load_inventory_hosts
+from netlab.docker import container_name
+from netlab.inventory import default_host_vars_dir, load_aps, load_inventory_hosts
 from netlab.models import ApSpec, RadioSpec
 
 REDACTED_VALUE = "***REDACTED***"
@@ -396,7 +396,7 @@ def _docker_write_file(cname: str, remote_path: str, content: str) -> None:
     )
 
 
-def plan_openwrt_container(ap: ApSpec, prefix: str = CONTAINER_PREFIX) -> list[str]:
+def plan_openwrt_container(ap: ApSpec, prefix: str | None = None) -> list[str]:
     cname = container_name(ap.name, prefix)
     desired_net, desired_wifi = render_openwrt_uci(ap, redact=True)
     cur_net = redact_wireless_secrets(_docker_read_file(cname, "/etc/config/network"), ap)
@@ -459,7 +459,7 @@ def _ensure_openwrt_wired_bridges(cname: str, ap: ApSpec) -> bool:
     return False
 
 
-def apply_openwrt_container(ap: ApSpec, prefix: str = CONTAINER_PREFIX) -> bool:
+def apply_openwrt_container(ap: ApSpec, prefix: str | None = None) -> bool:
     cname = container_name(ap.name, prefix)
     desired_net, desired_wifi = render_openwrt_uci(ap, redact=False)
     cur_net = _docker_read_file(cname, "/etc/config/network")
@@ -536,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
     for cmd in ("validate", "render", "plan", "apply"):
         p = sub.add_parser(cmd)
         p.add_argument("--ap", required=True)
-        p.add_argument("--host-vars", default=str(DEFAULT_INVENTORY_DIR))
+        p.add_argument("--host-vars", default="")
         if cmd == "render":
             p.add_argument("--out-dir", default=".build")
         if cmd in ("plan", "apply"):
@@ -544,7 +544,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--inventory", default="")
 
     args = parser.parse_args(argv)
-    aps = load_aps(Path(args.host_vars))
+    hv_dir = Path(args.host_vars) if args.host_vars else default_host_vars_dir()
+    aps = load_aps(hv_dir)
     ap = aps.get(args.ap)
     if ap is None:
         raise SystemExit(f"Unknown AP '{args.ap}'")

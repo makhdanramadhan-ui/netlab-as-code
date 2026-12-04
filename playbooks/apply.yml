@@ -40,13 +40,15 @@
     nft_conf: "{{ build_dir }}/{{ inventory_hostname }}.nft"
     ros_conf: "{{ build_dir }}/{{ inventory_hostname }}.routeros.rsc"
     ros_template: "{{ (playbook_dir + '/../templates/routeros.rsc.j2') | realpath }}"
+    lab_name: "{{ lookup('env', 'NETLAB_LAB') | default('sample', true) }}"
+    lab_dir: "{{ (playbook_dir + '/../labs/' + lab_name) | realpath }}"
     container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
     backup_file: "{{ backups_dir }}/{{ inventory_hostname }}-{{ hostvars['localhost']['backup_ts'] }}.rsc"
 
   tasks:
     - name: Load router intent from host_vars
       ansible.builtin.include_vars:
-        file: "{{ (playbook_dir + '/../inventory/host_vars/' + inventory_hostname + '.yml') | realpath }}"
+        file: "{{ lab_dir }}/host_vars/{{ inventory_hostname }}.yml"
 
     - name: Render FRR configuration locally
       ansible.builtin.template:

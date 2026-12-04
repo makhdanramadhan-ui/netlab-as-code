@@ -1,0 +1,163 @@
+from ipaddress import ip_address, ip_interface
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from netlab.lab import parse_topology_host_ips, resolve_lab_paths
+
+
+class ExpectationsError(ValueError):
+    pass
+
+
+class PositionHint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    x: float
+    y: float
+
+
+class ReachabilityExpectation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    src: str = Field(min_length=1)
+    dst: str = Field(min_length=1)
+    expect: Literal["allow", "deny"]
+    protocol: Literal["icmp", "tcp", "udp"] = "icmp"
+    port: int | None = Field(default=None, ge=1, le=65535)
+
+    @model_validator(mode="after")
+    def _validate_protocol_port(self) -> "ReachabilityExpectation":
+        if self.protocol in ("tcp", "udp") and self.port is None:
+            raise ValueError(f"protocol '{self.protocol}' requires 'port'")
+        if self.protocol == "icmp" and self.port is not None:
+            raise ValueError("protocol 'icmp' does not accept 'port'")
+        return self
+
+    @property
+    def test_id(self) -> str:
+        if self.protocol == "icmp":
+            return f"reach[{self.src}->{self.dst}:{self.expect}]"
+        return f"reach[{self.src}->{self.dst}:{self.expect}:{self.protocol}/{self.port}]"
+
+
+class PathExpectation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    src: str = Field(min_length=1)
+    dst: str = Field(min_length=1)
+    routers: list[str] = Field(min_length=1)
+
+    @property
+    def test_id(self) -> str:
+        return f"path[{self.src}->{self.dst}:{'->'.join(self.routers)}]"
+
+
+class FailoverExpectation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    src: str = Field(min_length=1)
+    dst: str = Field(min_length=1)
+    cut_link: str = Field(min_length=1)
+    expected_path: list[str] = Field(min_length=1)
+    max_convergence_s: float | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _validate_cut_link(self) -> "FailoverExpectation":
+        if "--" not in self.cut_link:
+            raise ValueError("cut_link must use '<nodeA>-<ifaceA>--<nodeB>-<ifaceB>' format")
+        left, right = self.cut_link.split("--", 1)
+        if "-" not in left or "-" not in right:
+            raise ValueError("cut_link endpoints must include node and interface separated by '-'")
+        return self
+
+    @property
+    def test_id(self) -> str:
+        return f"failover[{self.src}->{self.dst}:cut={self.cut_link}]"
+
+
+class VlanExpectation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    host: str = Field(min_length=1)
+    vlan_id: int = Field(ge=1, le=4094)
+    switch: str | None = None
+    port: str | None = None
+    gateway: str | None = None
+
+    @property
+    def test_id(self) -> str:
+        if self.switch:
+            return f"vlan[{self.host}:{self.switch}:vlan{self.vlan_id}]"
+        return f"vlan[{self.host}:vlan{self.vlan_id}]"
+
+
+class LabExpectations(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hosts: dict[str, str] = Field(default_factory=dict)
+    positions: dict[str, PositionHint] = Field(default_factory=dict)
+    reachability: list[ReachabilityExpectation] = Field(default_factory=list)
+    paths: list[PathExpectation] = Field(default_factory=list)
+    failover: list[FailoverExpectation] = Field(default_factory=list)
+    vlans: list[VlanExpectation] = Field(default_factory=list)
+
+
+def _format_validation_error(path: Path, exc: ValidationError) -> str:
+    lines: list[str] = []
+    for err in exc.errors():
+        loc = ".".join(str(part) for part in err.get("loc", ())) or "<root>"
+        msg = err.get("msg", "invalid value")
+        lines.append(f"{path}: {loc}: {msg}")
+    return "\n".join(lines)
+
+
+def load_expectations(path: Path | None = None) -> LabExpectations:
+    target = path if path is not None else resolve_lab_paths().expectations_file
+    if not target.exists():
+        if path is not None:
+            raise ExpectationsError(f"{target}: file not found")
+        return LabExpectations()
+
+    try:
+        raw = yaml.safe_load(target.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ExpectationsError(f"{target}: invalid YAML: {exc}") from exc
+
+    if raw is None:
+        return LabExpectations()
+    if not isinstance(raw, dict):
+        raise ExpectationsError(f"{target}: <root>: expected YAML mapping")
+
+    try:
+        return LabExpectations.model_validate(raw)
+    except ValidationError as exc:
+        raise ExpectationsError(_format_validation_error(target, exc)) from exc
+
+
+def resolve_host_ip(
+    target: str,
+    expectations: LabExpectations,
+    topology_file: Path | None = None,
+) -> str:
+    try:
+        ip_address(target)
+        return target
+    except ValueError:
+        pass
+
+    if target in expectations.hosts:
+        raw_ip = expectations.hosts[target]
+        try:
+            return str(ip_interface(raw_ip).ip)
+        except ValueError as exc:
+            raise ExpectationsError(f"hosts.{target}: invalid IP '{raw_ip}'") from exc
+
+    topo = topology_file or resolve_lab_paths().topology_file
+    topo_ips = parse_topology_host_ips(topo)
+    if target in topo_ips:
+        return topo_ips[target]
+
+    raise ExpectationsError(f"Cannot resolve host '{target}' to an IP address")

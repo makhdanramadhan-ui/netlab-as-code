@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, formatFriendlyApiError } from "../api/client";
-import type { JobStatus, TestRunDetail, TestRunSummary } from "../api/types";
+import type {
+  ExpectationCaseSummary,
+  JobStatus,
+  TestRunDetail,
+  TestRunSummary,
+} from "../api/types";
 import { JobLogPanel } from "../components/JobLogPanel";
 import { StatusBadge } from "../components/StatusBadge";
 import { useJobStream } from "../hooks/useJobStream";
@@ -21,6 +26,8 @@ function runTone(status: string): "success" | "danger" | "warning" | "neutral" {
 
 export function TestsPage() {
   const [runs, setRuns] = useState<TestRunSummary[]>([]);
+  const [expectations, setExpectations] = useState<ExpectationCaseSummary[]>([]);
+  const [expectationsLab, setExpectationsLab] = useState<string>("");
   const [selectedRun, setSelectedRun] = useState<TestRunDetail | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [activeJobInitialStatus, setActiveJobInitialStatus] = useState<JobStatus>("queued");
@@ -50,6 +57,13 @@ export function TestsPage() {
 
   useEffect(() => {
     void loadRuns();
+    void api
+      .listExpectations()
+      .then((res) => {
+        setExpectationsLab(res.lab);
+        setExpectations(res.cases);
+      })
+      .catch(() => {});
   }, [loadRuns]);
 
   const handleJobFinished = useCallback(() => {
@@ -112,6 +126,45 @@ export function TestsPage() {
           jobState={jobState}
           emptyMessage="Start a test run to stream pytest output."
         />
+
+        <section className="panel" aria-label="Lab expectations">
+          <div className="panel-header">
+            <h2 className="panel-title">
+              Expectation Cases {expectationsLab ? `(${expectationsLab})` : ""}
+            </h2>
+            <span className="mono" style={{ fontSize: 12 }}>
+              {expectations.length} defined
+            </span>
+          </div>
+          {expectations.length === 0 ? (
+            <p className="empty-state">No expectations defined for this lab.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Test ID</th>
+                    <th>Expectation</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {expectations.map((item) => (
+                    <tr key={item.id}>
+                      <td>
+                        <StatusBadge label={item.kind} tone="neutral" />
+                      </td>
+                      <td className="mono">{item.id}</td>
+                      <td className="mono" style={{ fontSize: 12 }}>
+                        {item.summary}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         <div className="grid-equal">
           <section className="panel" aria-label="Selected test run results">

@@ -3,6 +3,7 @@ import { api, formatFriendlyApiError } from "../api/client";
 import type {
   ChaosRunSummary,
   ConvergenceResponse,
+  NodeStatus,
   PathSnapshot,
   StateSnapshotEvent,
 } from "../api/types";
@@ -15,13 +16,6 @@ interface ChaosPageProps {
   theme: "dark" | "light";
   onRefresh: () => Promise<void>;
 }
-
-const DEFAULT_ROUTER_LINKS = [
-  "r1-eth1--r2-eth1",
-  "r2-eth2--r4-eth1",
-  "r1-eth2--r3-eth1",
-  "r3-eth2--r4-eth2",
-];
 
 function chaosTone(status: string): "success" | "danger" | "warning" {
   if (status === "succeeded") {
@@ -56,14 +50,33 @@ function PathBox({ title, path }: { title: string; path: PathSnapshot | null }) 
 }
 
 export function ChaosPage({ snapshot, theme, onRefresh }: ChaosPageProps) {
-  const routerLinks = useMemo(() => {
-    const fromSnapshot = snapshot?.links
-      .filter((link) => isRouterToRouterLink(link))
-      .map((link) => link.id);
-    return fromSnapshot && fromSnapshot.length > 0 ? fromSnapshot : DEFAULT_ROUTER_LINKS;
-  }, [snapshot?.links]);
+  const nodeMap = useMemo(() => {
+    const map = new Map<string, NodeStatus>();
+    for (const node of snapshot?.nodes ?? []) {
+      map.set(node.name, node);
+    }
+    return map;
+  }, [snapshot?.nodes]);
 
-  const [selectedLinkId, setSelectedLinkId] = useState("r1-eth1--r2-eth1");
+  const routerLinks = useMemo(() => {
+    return (
+      snapshot?.links
+        .filter((link) => isRouterToRouterLink(link, nodeMap))
+        .map((link) => link.id) ?? []
+    );
+  }, [snapshot?.links, nodeMap]);
+
+  const hostNames = useMemo(() => {
+    return (
+      snapshot?.nodes
+        .filter((node) => node.role === "host")
+        .map((node) => node.name) ?? []
+    );
+  }, [snapshot?.nodes]);
+
+  const [selectedLinkId, setSelectedLinkId] = useState("");
+  const [srcHost, setSrcHost] = useState("");
+  const [dstHost, setDstHost] = useState("");
   const [restore, setRestore] = useState(true);
   const [timeoutSeconds, setTimeoutSeconds] = useState(45);
   const [running, setRunning] = useState(false);
@@ -85,9 +98,41 @@ export function ChaosPage({ snapshot, theme, onRefresh }: ChaosPageProps) {
 
   useEffect(() => {
     void loadHistory();
+    void api
+      .getChaosTargets()
+      .then((targets) => {
+        if (targets.default_src) {
+          setSrcHost((prev) => prev || targets.default_src || "");
+        }
+        if (targets.default_dst) {
+          setDstHost((prev) => prev || targets.default_dst || "");
+        }
+        if (targets.default_link_id) {
+          setSelectedLinkId((prev) => prev || targets.default_link_id || "");
+        }
+      })
+      .catch(() => {});
   }, [loadHistory]);
 
+  useEffect(() => {
+    if (!selectedLinkId && routerLinks.length > 0) {
+      setSelectedLinkId(routerLinks[0] ?? "");
+    }
+  }, [routerLinks, selectedLinkId]);
+
+  useEffect(() => {
+    if (!srcHost && hostNames.length > 0) {
+      setSrcHost(hostNames[0] ?? "");
+    }
+    if (!dstHost && hostNames.length > 1) {
+      setDstHost(hostNames[1] ?? "");
+    }
+  }, [hostNames, srcHost, dstHost]);
+
   const handleRunChaos = async () => {
+    if (!selectedLinkId) {
+      return;
+    }
     setRunning(true);
     setError(null);
     try {
@@ -95,6 +140,8 @@ export function ChaosPage({ snapshot, theme, onRefresh }: ChaosPageProps) {
         link_id: selectedLinkId,
         restore,
         timeout_seconds: timeoutSeconds,
+        src_host: srcHost || undefined,
+        dst_host: dstHost || undefined,
       });
       setLatestResult(res);
       await Promise.all([loadHistory(), onRefresh()]);
@@ -157,12 +204,46 @@ export function ChaosPage({ snapshot, theme, onRefresh }: ChaosPageProps) {
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div className="field-row">
+              <label className="field-label">
+                Source Host
+                <select
+                  aria-label="Source Host"
+                  value={srcHost}
+                  disabled={running || hostNames.length === 0}
+                  onChange={(event) => setSrcHost(event.target.value)}
+                >
+                  {hostNames.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="field-label">
+                Destination Host
+                <select
+                  aria-label="Destination Host"
+                  value={dstHost}
+                  disabled={running || hostNames.length === 0}
+                  onChange={(event) => setDstHost(event.target.value)}
+                >
+                  {hostNames.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
             <label className="field-label">
               Target Link
               <select
                 aria-label="Target Link"
                 value={selectedLinkId}
-                disabled={running}
+                disabled={running || routerLinks.length === 0}
                 onChange={(event) => setSelectedLinkId(event.target.value)}
               >
                 {routerLinks.map((id) => (
@@ -210,7 +291,7 @@ export function ChaosPage({ snapshot, theme, onRefresh }: ChaosPageProps) {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={running || !snapshot?.running}
+                disabled={running || !snapshot?.running || !selectedLinkId}
                 onClick={() => void handleRunChaos()}
               >
                 {running ? "Running convergence test..." : "Run convergence test"}

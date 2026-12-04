@@ -4,6 +4,7 @@ from pathlib import Path
 
 import yaml
 
+from netlab.lab import LABS_DIR, resolve_lab_paths
 from netlab.models import (
     ApSpec,
     ApVlanSpec,
@@ -18,10 +19,14 @@ from netlab.models import (
     VlanSpec,
 )
 
-DEFAULT_INVENTORY_DIR = Path(__file__).resolve().parent.parent / "inventory" / "host_vars"
+DEFAULT_INVENTORY_DIR = LABS_DIR / "sample" / "host_vars"
 VALID_PLATFORMS = {"frr", "routeros", "openwrt"}
 VALID_ROLES = {"router", "switch", "ap"}
 VALID_PORT_MODES = {"access", "trunk"}
+
+
+def default_host_vars_dir() -> Path:
+    return resolve_lab_paths().host_vars_dir
 
 
 @dataclass(frozen=True)
@@ -32,9 +37,10 @@ class InventoryHost:
     routeros_api_ssl: bool = False
 
 
-def load_routers(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, RouterSpec]:
+def load_routers(host_vars_dir: Path | None = None) -> dict[str, RouterSpec]:
+    target_dir = host_vars_dir or default_host_vars_dir()
     routers: dict[str, RouterSpec] = {}
-    for path in sorted(host_vars_dir.glob("*.yml")):
+    for path in sorted(target_dir.glob("*.yml")):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         role = str(data.get("role", "router"))
         if role not in VALID_ROLES:
@@ -76,9 +82,10 @@ def load_routers(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, Route
     return routers
 
 
-def load_switches(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, SwitchSpec]:
+def load_switches(host_vars_dir: Path | None = None) -> dict[str, SwitchSpec]:
+    target_dir = host_vars_dir or default_host_vars_dir()
     switches: dict[str, SwitchSpec] = {}
-    for path in sorted(host_vars_dir.glob("*.yml")):
+    for path in sorted(target_dir.glob("*.yml")):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         role = str(data.get("role", "router"))
         if role not in VALID_ROLES:
@@ -121,9 +128,10 @@ def load_switches(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, Swit
     return switches
 
 
-def load_aps(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, ApSpec]:
+def load_aps(host_vars_dir: Path | None = None) -> dict[str, ApSpec]:
+    target_dir = host_vars_dir or default_host_vars_dir()
     aps: dict[str, ApSpec] = {}
-    for path in sorted(host_vars_dir.glob("*.yml")):
+    for path in sorted(target_dir.glob("*.yml")):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         role = str(data.get("role", "router"))
         if role not in VALID_ROLES:

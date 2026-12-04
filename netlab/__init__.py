@@ -6,6 +6,12 @@ from netlab.drivers import (
     SwitchDriver,
     get_driver,
 )
+from netlab.expectations import (
+    ExpectationsError,
+    LabExpectations,
+    load_expectations,
+    resolve_host_ip,
+)
 from netlab.firewall import (
     FirewallDefaultPolicy,
     FirewallPolicy,
@@ -63,6 +69,7 @@ __all__ = [
     "ApVlanSpec",
     "DriverError",
     "ExpectedAdjacency",
+    "ExpectationsError",
     "FirewallDefaultPolicy",
     "FirewallPolicy",
     "FirewallRule",
@@ -71,6 +78,7 @@ __all__ = [
     "InterfaceSpec",
     "InterfaceState",
     "InventoryHost",
+    "LabExpectations",
     "LockoutError",
     "MacEntry",
     "ManagementPort",
@@ -98,6 +106,8 @@ __all__ = [
     "get_routes",
     "get_vlans",
     "load_aps",
+    "load_expectations",
+    "load_firewall_policy",
     "load_firewall_policy",
     "load_inventory_hosts",
     "load_routers",
@@ -105,6 +115,7 @@ __all__ = [
     "ping",
     "render_nftables",
     "render_routeros_firewall",
+    "resolve_host_ip",
     "set_link_state",
     "traceroute",
     "validate_no_lockout",

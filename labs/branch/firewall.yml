@@ -1,0 +1,70 @@
+---
+admin_hosts:
+  - 172.20.20.0/24
+  - 192.168.0.0/16
+
+management_ports:
+  - protocol: tcp
+    port: "22"
+  - protocol: tcp
+    port: "8728"
+
+default_policy:
+  input: drop
+  forward: drop
+  established_related: true
+
+zones:
+  core:
+    subnets:
+      - 10.10.0.0/24
+      - 10.255.1.0/24
+  branches:
+    subnets:
+      - 10.2.0.0/16
+
+rules:
+  - id: allow-mgmt-admin-ssh
+    chain: input
+    src_zone: any
+    dst_zone: self
+    protocol: tcp
+    port: "22"
+    src_addrs:
+      - 172.20.20.0/24
+      - 192.168.0.0/16
+    action: accept
+    description: Allow management SSH from admin subnets
+  - id: allow-mgmt-admin-ros-api
+    chain: input
+    src_zone: any
+    dst_zone: self
+    protocol: tcp
+    port: "8728"
+    src_addrs:
+      - 172.20.20.0/24
+      - 192.168.0.0/16
+    action: accept
+    description: Allow RouterOS API from admin subnets
+  - id: allow-core-ospf
+    chain: input
+    src_zone: any
+    dst_zone: self
+    protocol: ospf
+    action: accept
+    description: Allow OSPF control plane
+  - id: allow-branch-icmp
+    chain: forward
+    src_zone: branches
+    dst_zone: branches
+    protocol: icmp
+    action: accept
+    description: Allow ICMP between branch LANs
+  - id: deny-branch-ssh
+    chain: forward
+    src_zone: branches
+    dst_zone: branches
+    protocol: tcp
+    port: "22"
+    action: drop
+    description: Deny SSH between branch LANs

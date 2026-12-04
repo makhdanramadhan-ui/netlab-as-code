@@ -1,9 +1,11 @@
 import type {
   ApWirelessResponse,
   ChaosRunsListResponse,
+  ChaosTargetDefaults,
   ConvergenceRequest,
   ConvergenceResponse,
   ErrorEnvelope,
+  ExpectationsListResponse,
   JobAcceptedResponse,
   JobDetailResponse,
   LabStatusResponse,
@@ -88,7 +90,7 @@ export function formatFriendlyApiError(err: unknown): string {
       return "Another lab operation is running. Wait for it to finish before starting a new action.";
     }
     if (err.code === "link_not_on_path") {
-      return `Selected link is not on the active h1 to h2 path: ${err.message}`;
+      return err.message;
     }
     if (err.code === "api_unreachable" || err.status === 0) {
       return "Dashboard API is unreachable. Check that the backend server is running on 127.0.0.1:8080.";
@@ -128,8 +130,10 @@ export const api = {
     }),
   runTests: () => requestJson<JobAcceptedResponse>("/api/tests/run", { method: "POST" }),
   listTestRuns: () => requestJson<TestRunsListResponse>("/api/tests/runs"),
+  listExpectations: () => requestJson<ExpectationsListResponse>("/api/tests/expectations"),
   getTestRun: (runId: string) =>
     requestJson<TestRunDetail>(`/api/tests/runs/${encodeURIComponent(runId)}`),
+  getChaosTargets: () => requestJson<ChaosTargetDefaults>("/api/chaos/targets"),
   getPolicy: () => requestJson<PolicyResponse>("/api/policy"),
   getJob: (jobId: string) =>
     requestJson<JobDetailResponse>(`/api/jobs/${encodeURIComponent(jobId)}`),

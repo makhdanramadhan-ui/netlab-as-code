@@ -3,19 +3,19 @@ import os
 import subprocess
 from pathlib import Path
 
-from netlab.docker import CONTAINER_PREFIX, container_name
+from netlab.docker import container_name, get_container_prefix
 from netlab.drivers.base import DriverError, RouterDriver, SwitchDriver
 from netlab.drivers.frr import FrrDriver
 from netlab.drivers.routeros import RouterOSDriver
 from netlab.inventory import (
-    DEFAULT_INVENTORY_DIR,
+    default_host_vars_dir,
     load_inventory_hosts,
     load_routers,
     load_switches,
 )
 
 
-def _docker_management_ip(node: str, prefix: str = CONTAINER_PREFIX) -> str:
+def _docker_management_ip(node: str, prefix: str | None = None) -> str:
     try:
         result = subprocess.run(
             ["docker", "inspect", container_name(node, prefix)],
@@ -52,15 +52,17 @@ def _parse_bool_env(name: str) -> bool | None:
 
 def get_driver(
     node: str,
-    prefix: str = CONTAINER_PREFIX,
-    host_vars_dir: Path = DEFAULT_INVENTORY_DIR,
+    prefix: str | None = None,
+    host_vars_dir: Path | None = None,
     inventory_path: Path | None = None,
 ) -> RouterDriver:
-    routers = load_routers(host_vars_dir)
-    switches = load_switches(host_vars_dir)
+    resolved_prefix = prefix or get_container_prefix()
+    resolved_hv = host_vars_dir or default_host_vars_dir()
+    routers = load_routers(resolved_hv)
+    switches = load_switches(resolved_hv)
     spec = routers.get(node) or switches.get(node)
     if spec is None or spec.platform == "frr":
-        return FrrDriver(node, prefix=prefix)
+        return FrrDriver(node, prefix=resolved_prefix)
     if spec.platform != "routeros":
         raise DriverError(f"Unsupported platform '{spec.platform}' for '{node}'")
 
@@ -82,7 +84,7 @@ def get_driver(
             use_ssl = inv_host.routeros_api_ssl
 
     if not host:
-        host = _docker_management_ip(node, prefix=prefix)
+        host = _docker_management_ip(node, prefix=resolved_prefix)
 
     env_port = os.environ.get("ROUTEROS_API_PORT")
     if env_port:

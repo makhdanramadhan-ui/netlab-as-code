@@ -1,7 +1,5 @@
 from ipaddress import ip_interface
 
-import pytest
-
 from netlab import (
     ExpectedAdjacency,
     RouterSpec,
@@ -10,27 +8,8 @@ from netlab import (
     get_interfaces,
     get_ospf_neighbors,
     get_routes,
-    ping,
-    set_link_state,
-    traceroute,
 )
 from tests.conftest import wait_until
-
-H1_TARGET_IP = "10.1.4.10"
-H2_LAN_PREFIX = "10.1.4.0/24"
-R2_P2P_IP = "10.0.0.1"
-R3_P2P_IP = "10.0.0.3"
-
-
-def _selected_nexthop_ips(router: str, prefix: str) -> set[str]:
-    entries = get_routes(router).get(prefix, [])
-    ips: set[str] = set()
-    for entry in entries:
-        if entry.selected:
-            for nh in entry.nexthops:
-                if nh.active and nh.ip:
-                    ips.add(nh.ip)
-    return ips
 
 
 def test_ospf_adjacencies_full(
@@ -101,6 +80,8 @@ def test_routing_table_reachability(
             routes = get_routes(router_name)
             if len(routers) == 1:
                 for iface in spec.interfaces:
+                    if not iface.address:
+                        continue
                     net = str(ip_interface(iface.address).network)
                     if not any(e.selected for e in routes.get(net, [])):
                         return False
@@ -115,27 +96,3 @@ def test_routing_table_reachability(
         return True
 
     assert wait_until(all_reachable, timeout=30.0)
-
-
-def test_h1_pings_h2(has_lab_hosts: bool) -> None:
-    if not has_lab_hosts:
-        pytest.skip("Lab host containers not present in device inventory")
-    assert wait_until(lambda: ping("h1", H1_TARGET_IP, count=2, timeout=2), timeout=20.0)
-
-
-def test_primary_path_via_r2(has_lab_hosts: bool) -> None:
-    if not has_lab_hosts:
-        pytest.skip("Lab host containers not present in device inventory")
-    assert wait_until(lambda: R2_P2P_IP in _selected_nexthop_ips("r1", H2_LAN_PREFIX), timeout=20.0)
-    trace = traceroute("h1", H1_TARGET_IP)
-    assert R2_P2P_IP in trace
-    assert R3_P2P_IP not in trace
-
-
-def test_failover_via_r3(has_lab_hosts: bool, restore_r1_r2_link: None) -> None:
-    if not has_lab_hosts:
-        pytest.skip("Lab host containers not present in device inventory")
-    set_link_state("r1", "eth1", up=False)
-    assert wait_until(lambda: not get_interfaces("r1")["eth1"].oper_up, timeout=10.0)
-    assert wait_until(lambda: R3_P2P_IP in _selected_nexthop_ips("r1", H2_LAN_PREFIX), timeout=45.0)
-    assert wait_until(lambda: ping("h1", H1_TARGET_IP, count=2, timeout=2), timeout=15.0)

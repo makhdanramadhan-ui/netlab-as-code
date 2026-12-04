@@ -7,13 +7,18 @@ from typing import Any
 
 import yaml
 
-from netlab.inventory import DEFAULT_INVENTORY_DIR, load_routers
+from netlab.inventory import DEFAULT_INVENTORY_DIR, default_host_vars_dir, load_routers
+from netlab.lab import resolve_lab_paths
 from netlab.models import RouterSpec
 
 DEFAULT_FIREWALL_FILE = DEFAULT_INVENTORY_DIR.parent / "firewall.yml"
 VALID_CHAINS = {"input", "forward"}
 VALID_ACTIONS = {"accept", "drop", "reject"}
 VALID_PROTOCOLS = {"tcp", "udp", "icmp", "ospf", "any"}
+
+
+def default_firewall_file() -> Path:
+    return resolve_lab_paths().firewall_file
 
 
 class LockoutError(ValueError):
@@ -63,8 +68,9 @@ class FirewallPolicy:
     rules: tuple[FirewallRule, ...]
 
 
-def load_firewall_policy(path: Path = DEFAULT_FIREWALL_FILE) -> FirewallPolicy:
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+def load_firewall_policy(path: Path | None = None) -> FirewallPolicy:
+    target_path = path or default_firewall_file()
+    data = yaml.safe_load(target_path.read_text(encoding="utf-8")) or {}
     zones: dict[str, FirewallZone] = {}
     for name, raw in (data.get("zones") or {}).items():
         ifaces_raw = raw.get("interfaces") or {}
@@ -351,16 +357,17 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_val = sub.add_parser("validate")
-    p_val.add_argument("--firewall", default=str(DEFAULT_FIREWALL_FILE))
+    p_val.add_argument("--firewall", default="")
 
     p_nft = sub.add_parser("render-nft")
     p_nft.add_argument("--router", required=True)
-    p_nft.add_argument("--firewall", default=str(DEFAULT_FIREWALL_FILE))
-    p_nft.add_argument("--host-vars", default=str(DEFAULT_INVENTORY_DIR))
+    p_nft.add_argument("--firewall", default="")
+    p_nft.add_argument("--host-vars", default="")
     p_nft.add_argument("--out", default="")
 
     args = parser.parse_args(argv)
-    policy = load_firewall_policy(Path(args.firewall))
+    fw_path = Path(args.firewall) if args.firewall else default_firewall_file()
+    policy = load_firewall_policy(fw_path)
 
     if args.command == "validate":
         try:
@@ -372,7 +379,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "render-nft":
-        routers = load_routers(Path(args.host_vars))
+        hv_dir = Path(args.host_vars) if args.host_vars else default_host_vars_dir()
+        routers = load_routers(hv_dir)
         router = routers.get(args.router)
         if router is None:
             print(f"Unknown router '{args.router}'", file=sys.stderr)

@@ -12,14 +12,14 @@ from librouteros import connect
 from librouteros.api import Api
 
 from netlab.firewall import (
-    DEFAULT_FIREWALL_FILE,
     LockoutError,
+    default_firewall_file,
     load_firewall_policy,
     render_routeros_firewall,
     validate_no_lockout,
 )
 from netlab.inventory import (
-    DEFAULT_INVENTORY_DIR,
+    default_host_vars_dir,
     load_inventory_hosts,
     load_routers,
     load_switches,
@@ -132,8 +132,9 @@ def desired_records(spec: RouterSpec | SwitchSpec) -> dict[str, list[dict[str, A
         "/routing ospf area": [{"name": "backbone", "area-id": "0.0.0.0", "instance": "default"}],
         "/routing ospf interface-template": templates,
     }
-    if DEFAULT_FIREWALL_FILE.exists():
-        policy = load_firewall_policy(DEFAULT_FIREWALL_FILE)
+    fw_file = default_firewall_file()
+    if fw_file.exists():
+        policy = load_firewall_policy(fw_file)
         fw_rules = render_routeros_firewall(policy, spec)
         if fw_rules:
             records["/ip firewall filter"] = fw_rules
@@ -384,21 +385,23 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--router", required=True)
         p.add_argument("--host", default="")
         p.add_argument("--inventory", default="")
-        p.add_argument("--host-vars", default=str(DEFAULT_INVENTORY_DIR))
+        p.add_argument("--host-vars", default="")
         if cmd == "plan":
             p.add_argument("--detailed-exitcode", action="store_true")
         if cmd in ("backup", "rollback"):
             p.add_argument("--backup", required=True)
 
     args = parser.parse_args(argv)
-    routers = load_routers(Path(args.host_vars))
-    switches = load_switches(Path(args.host_vars))
+    hv_dir = Path(args.host_vars) if args.host_vars else default_host_vars_dir()
+    routers = load_routers(hv_dir)
+    switches = load_switches(hv_dir)
     spec: RouterSpec | SwitchSpec | None = routers.get(args.router) or switches.get(args.router)
     if spec is None:
         raise SystemExit(f"Unknown device '{args.router}'")
-    if args.command == "apply" and isinstance(spec, RouterSpec) and DEFAULT_FIREWALL_FILE.exists():
+    fw_file = default_firewall_file()
+    if args.command == "apply" and isinstance(spec, RouterSpec) and fw_file.exists():
         try:
-            validate_no_lockout(load_firewall_policy(DEFAULT_FIREWALL_FILE))
+            validate_no_lockout(load_firewall_policy(fw_file))
         except LockoutError as exc:
             print(f"LOCKOUT PROTECTION: {exc}", file=sys.stderr)
             return 1
