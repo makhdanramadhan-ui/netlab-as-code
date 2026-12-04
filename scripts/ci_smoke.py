@@ -95,10 +95,28 @@ def main() -> int:
             assert run_data["total"] >= 5 and run_data["failed"] == 0
             _print_section(f"GET /api/tests/runs/{run_id}", run_data)
 
+            route_deadline = time.monotonic() + 20.0
+            while time.monotonic() < route_deadline:
+                routes_resp = client.get("/api/routers/r1/routes")
+                routes_resp.raise_for_status()
+                entries = routes_resp.json().get("routes", {}).get("10.1.4.0/24", [])
+                if any(
+                    entry.get("selected")
+                    and any(
+                        nh.get("active") and nh.get("ip") == "10.0.0.1"
+                        for nh in entry.get("nexthops", [])
+                    )
+                    for entry in entries
+                ):
+                    break
+                time.sleep(0.5)
+
             chaos_resp = client.post(
                 "/api/chaos/convergence",
                 json={"link_id": "r1-eth1--r2-eth1", "restore": True, "timeout_seconds": 45.0},
             )
+            if chaos_resp.is_error:
+                print(f"Chaos error ({chaos_resp.status_code}): {chaos_resp.text}")
             chaos_resp.raise_for_status()
             chaos_data = chaos_resp.json()
             assert chaos_data["status"] == "succeeded", f"Chaos failed: {chaos_data}"
