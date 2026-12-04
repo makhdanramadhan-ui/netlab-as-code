@@ -10,3 +10,4 @@ topology/clab-*/
 *.retry
 web/node_modules/
 web/dist/
+web/tsconfig.tsbuildinfo

@@ -75,9 +75,10 @@ jobs:
           uv run --with playwright python scripts/ci_ui_verify.py
           command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           video_file=$(ls artifacts/video/*.webm | head -n 1)
+          trim_start=$(cat artifacts/video/trim_start.txt)
           vf="fps=12,scale=960:-1:flags=lanczos,split[s0][s1]"
           vf="${vf};[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer"
-          ffmpeg -y -i "$video_file" -vf "$vf" artifacts/demo.gif
+          ffmpeg -y -ss "$trim_start" -i "$video_file" -vf "$vf" artifacts/demo.gif
           ls -lh artifacts/demo.gif
 
       - name: Upload UI screenshots and video artifacts

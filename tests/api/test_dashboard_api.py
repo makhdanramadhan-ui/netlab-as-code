@@ -510,3 +510,56 @@ def test_router_interfaces_and_spa_static_serving(tmp_path: Path) -> None:
 
         unknown_api = client.get("/api/does-not-exist")
         assert unknown_api.status_code == 404
+
+
+def test_ws_state_streams_during_slow_convergence(tmp_path: Path) -> None:
+    ping_entered = threading.Event()
+    allow_converge = threading.Event()
+
+    class SlowConvergenceGateway(FakeLabGateway):
+        def ping(self, host: str, target: str, count: int = 1, timeout: int = 1) -> bool:
+            ping_entered.set()
+            allow_converge.wait(timeout=5.0)
+            return super().ping(host, target, count=count, timeout=timeout)
+
+    gw = SlowConvergenceGateway()
+    app = create_app(gateway=gw, db_path=tmp_path / "dash_slow_chaos.db", state_poll_interval=5.0)
+
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/state") as ws:
+            initial = ws.receive_json()
+            initial_link = next(
+                link for link in initial["links"] if link["id"] == "r1-eth1--r2-eth1"
+            )
+            assert initial_link["state"] == "up"
+            r1_init = next(n for n in initial["neighbors"] if n["router"] == "r1")
+            assert r1_init["full_count"] == 2
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                fut = pool.submit(
+                    client.post,
+                    "/api/chaos/convergence",
+                    json={"link_id": "r1-eth1--r2-eth1", "restore": True, "timeout_seconds": 5.0},
+                )
+                assert ping_entered.wait(timeout=5.0)
+
+                down_snapshot = ws.receive_json()
+                down_link = next(
+                    link for link in down_snapshot["links"] if link["id"] == "r1-eth1--r2-eth1"
+                )
+                assert down_link["state"] == "down"
+                r1_down = next(n for n in down_snapshot["neighbors"] if n["router"] == "r1")
+                assert r1_down["full_count"] < 2
+
+                allow_converge.set()
+                chaos_res = fut.result(timeout=5.0)
+                assert chaos_res.status_code == 200
+                assert chaos_res.json()["restored"] is True
+
+                restored_snapshot = ws.receive_json()
+                restored_link = next(
+                    link for link in restored_snapshot["links"] if link["id"] == "r1-eth1--r2-eth1"
+                )
+                assert restored_link["state"] == "up"
+                r1_restored = next(n for n in restored_snapshot["neighbors"] if n["router"] == "r1")
+                assert r1_restored["full_count"] == 2

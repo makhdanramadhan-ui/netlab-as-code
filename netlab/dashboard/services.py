@@ -3,6 +3,8 @@ import subprocess
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from ipaddress import ip_interface
 from pathlib import Path
 from typing import Literal
@@ -55,8 +57,10 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
 
     nodes: list[NodeStatus] = []
     node_states: dict[str, str] = {}
-    for node in topo_nodes:
-        runtime = gateway.get_container_runtime(node.name)
+    with ThreadPoolExecutor(max_workers=max(1, len(topo_nodes))) as pool:
+        runtimes = list(pool.map(lambda n: gateway.get_container_runtime(n.name), topo_nodes))
+
+    for node, runtime in zip(topo_nodes, runtimes, strict=True):
         node_states[node.name] = runtime.state
         nodes.append(
             NodeStatus(
@@ -68,10 +72,12 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
             )
         )
 
+    running_routers = [r_name for r_name in router_names if node_states.get(r_name) == "running"]
     iface_cache: dict[str, dict[str, bool]] = {}
-    for r_name in router_names:
-        if node_states.get(r_name) == "running":
-            iface_cache[r_name] = _safe_interfaces(gateway, r_name)
+    if running_routers:
+        with ThreadPoolExecutor(max_workers=len(running_routers)) as pool:
+            results = list(pool.map(lambda r: _safe_interfaces(gateway, r), running_routers))
+        iface_cache = dict(zip(running_routers, results, strict=True))
 
     links: list[LinkStatus] = []
     for link in topo_links:
@@ -111,40 +117,48 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
     return LabStatusResponse(running=running, nodes=nodes, links=links)
 
 
+def _fetch_neighbor_summary(
+    gateway: LabGateway, router_name: str, is_running: bool
+) -> RouterNeighborSummary:
+    if not is_running:
+        return RouterNeighborSummary(router=router_name, full_count=0, total_count=0, neighbors=[])
+    try:
+        raw_neighbors = gateway.get_ospf_neighbors(router_name)
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        raw_neighbors = []
+    out = [
+        OspfNeighborOut(
+            neighbor_id=n.neighbor_id,
+            state=n.state,
+            interface=n.interface,
+            address=n.address,
+        )
+        for n in raw_neighbors
+    ]
+    full_count = sum(1 for n in out if n.state.startswith("Full"))
+    return RouterNeighborSummary(
+        router=router_name,
+        full_count=full_count,
+        total_count=len(out),
+        neighbors=out,
+    )
+
+
 def build_state_snapshot(gateway: LabGateway) -> StateSnapshotEvent:
     lab = build_lab_status(gateway)
     router_names = sorted(gateway.load_routers().keys())
     node_state_map = {n.name: n.state for n in lab.nodes}
     summaries: list[RouterNeighborSummary] = []
-
-    for r_name in router_names:
-        if node_state_map.get(r_name) != "running":
-            summaries.append(
-                RouterNeighborSummary(router=r_name, full_count=0, total_count=0, neighbors=[])
+    if router_names:
+        with ThreadPoolExecutor(max_workers=len(router_names)) as pool:
+            summaries = list(
+                pool.map(
+                    lambda r: _fetch_neighbor_summary(
+                        gateway, r, node_state_map.get(r) == "running"
+                    ),
+                    router_names,
+                )
             )
-            continue
-        try:
-            raw_neighbors = gateway.get_ospf_neighbors(r_name)
-        except (subprocess.CalledProcessError, FileNotFoundError, OSError):
-            raw_neighbors = []
-        out = [
-            OspfNeighborOut(
-                neighbor_id=n.neighbor_id,
-                state=n.state,
-                interface=n.interface,
-                address=n.address,
-            )
-            for n in raw_neighbors
-        ]
-        full_count = sum(1 for n in out if n.state.startswith("Full"))
-        summaries.append(
-            RouterNeighborSummary(
-                router=r_name,
-                full_count=full_count,
-                total_count=len(out),
-                neighbors=out,
-            )
-        )
 
     return StateSnapshotEvent(
         running=lab.running,
@@ -361,6 +375,7 @@ def run_convergence_test(
     gateway: LabGateway,
     db: DashboardDB,
     req: ConvergenceRequest,
+    on_state_change: Callable[[], None] | None = None,
 ) -> ConvergenceResponse:
     link = _find_link(gateway, req.link_id)
     routers = gateway.load_routers()
@@ -393,6 +408,8 @@ def run_convergence_test(
 
     t0 = time.monotonic()
     gateway.set_link_state(link.a_node, link.a_interface, up=False)
+    if on_state_change is not None:
+        on_state_change()
 
     converged = False
     convergence_ms: float | None = None
@@ -423,10 +440,17 @@ def run_convergence_test(
 
         if not converged:
             error_msg = f"Convergence timed out after {req.timeout_seconds}s"
+        elif req.restore:
+            min_down_window = min(0.8, req.timeout_seconds * 0.25)
+            remaining = (t0 + min_down_window) - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
     finally:
         if req.restore:
             try:
                 gateway.set_link_state(link.a_node, link.a_interface, up=True)
+                if on_state_change is not None:
+                    on_state_change()
                 restore_deadline = time.monotonic() + req.timeout_seconds
                 while time.monotonic() <= restore_deadline:
                     neighbors = gateway.get_ospf_neighbors(link.a_node)

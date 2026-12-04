@@ -31,6 +31,7 @@ def create_app(
         application.state.db = DashboardDB(resolved_db_path)
         application.state.jobs = JobManager(runner=runner)
         application.state.state_poll_interval = state_poll_interval
+        application.state.state_notifier = ws.StateNotifier()
         try:
             yield
         finally:

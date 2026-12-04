@@ -134,15 +134,24 @@ def main() -> int:
                 record_video_dir=str(video_dir),
                 record_video_size={"width": 1440, "height": 900},
             )
+            video_started_at = time.monotonic()
             chaos_page = chaos_context.new_page()
             _attach_error_listeners(chaos_page, errors)
             chaos_page.goto(f"{BASE_URL}/chaos", wait_until="networkidle")
+            chaos_page.get_by_text("Lab: running", exact=True).wait_for(timeout=15000)
+            chaos_page.get_by_text("Stream: connected", exact=True).wait_for(timeout=15000)
             link_chip = chaos_page.locator("button", has_text="r1-eth1--r2-eth1")
             link_chip.wait_for(timeout=15000)
             if link_chip.get_attribute("data-link-state") != "up":
                 raise AssertionError("Expected r1-eth1--r2-eth1 to start up")
+            chaos_page.wait_for_timeout(400)
+            trim_start = max(0.0, time.monotonic() - video_started_at)
+            (video_dir / "trim_start.txt").write_text(f"{trim_start:.2f}", encoding="utf-8")
 
             chaos_page.get_by_role("button", name="Run convergence test").click()
+            chaos_page.locator(
+                'button[data-link-state="down"]', has_text="r1-eth1--r2-eth1"
+            ).wait_for(timeout=20000)
             result_or_error = chaos_page.locator(
                 '[data-testid="chaos-convergence-ms"], [role="alert"]'
             ).first
@@ -150,6 +159,9 @@ def main() -> int:
             alert = chaos_page.locator('[role="alert"]')
             if alert.count() > 0:
                 raise AssertionError(f"Chaos page error: {alert.first.inner_text()}")
+            chaos_page.locator(
+                'button[data-link-state="up"]', has_text="r1-eth1--r2-eth1"
+            ).wait_for(timeout=20000)
 
             convergence_text = chaos_page.locator(
                 '[data-testid="chaos-convergence-ms"]'
@@ -157,22 +169,8 @@ def main() -> int:
             if "ms" not in convergence_text:
                 raise AssertionError(f"Unexpected convergence text: {convergence_text}")
 
-            chaos_page.wait_for_timeout(1200)
+            chaos_page.wait_for_timeout(2000)
             chaos_page.screenshot(path=str(ARTIFACTS_DIR / "chaos-1440x900.png"), full_page=True)
-
-            chaos_page.get_by_role("link", name="Topology", exact=True).click()
-            chaos_page.get_by_role("heading", name="Topology", exact=True).wait_for(timeout=10000)
-            chaos_page.locator("button", has_text="r1-eth1--r2-eth1").click()
-            chaos_page.get_by_role("button", name="Take down", exact=True).click()
-            chaos_page.locator(
-                'button[data-link-state="down"]', has_text="r1-eth1--r2-eth1"
-            ).wait_for(timeout=15000)
-            chaos_page.wait_for_timeout(1500)
-            chaos_page.get_by_role("button", name="Bring up", exact=True).click()
-            chaos_page.locator(
-                'button[data-link-state="up"]', has_text="r1-eth1--r2-eth1"
-            ).wait_for(timeout=15000)
-            chaos_page.wait_for_timeout(1500)
             chaos_context.close()
             browser.close()
 

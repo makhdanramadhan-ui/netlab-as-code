@@ -2,7 +2,7 @@ import asyncio
 
 from fastapi import APIRouter, status
 
-from netlab.dashboard.deps import GatewayDep, JobsDep
+from netlab.dashboard.deps import GatewayDep, JobsDep, StateNotifierDep
 from netlab.dashboard.schemas import (
     ErrorResponse,
     JobAcceptedResponse,
@@ -101,9 +101,12 @@ async def bring_link_down(
     link_id: str,
     gateway: GatewayDep,
     jobs: JobsDep,
+    notifier: StateNotifierDep,
 ) -> LinkActionResponse:
     with jobs.lab_lock("link_down"):
-        return await asyncio.to_thread(set_link_action, gateway, link_id, up=False)
+        res = await asyncio.to_thread(set_link_action, gateway, link_id, up=False)
+        notifier.notify()
+        return res
 
 
 @router.post(
@@ -119,6 +122,9 @@ async def bring_link_up(
     link_id: str,
     gateway: GatewayDep,
     jobs: JobsDep,
+    notifier: StateNotifierDep,
 ) -> LinkActionResponse:
     with jobs.lab_lock("link_up"):
-        return await asyncio.to_thread(set_link_action, gateway, link_id, up=True)
+        res = await asyncio.to_thread(set_link_action, gateway, link_id, up=True)
+        notifier.notify()
+        return res
