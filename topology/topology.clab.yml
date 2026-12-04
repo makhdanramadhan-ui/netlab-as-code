@@ -53,13 +53,15 @@ topology:
         - ip addr add 10.1.20.10/24 dev eth1
         - ip route replace default via 10.1.20.1
         - >-
-          sh -c 'nc -z 127.0.0.1 80 ||
-          nohup socat TCP-LISTEN:80,fork,reuseaddr
-          SYSTEM:"printf HTTP/1.0\\ 200\\ OK\\\\r\\\\nContent-Length:\\ 2\\\\r\\\\n\\\\r\\\\nok"
-          >/dev/null 2>&1 &'
+          sh -c 'mkdir -p /tmp/www && echo ok > /tmp/www/index.html &&
+          (curl -s --max-time 1 http://127.0.0.1:80/ >/dev/null 2>&1 ||
+          nginx >/dev/null 2>&1 ||
+          busybox httpd -p 80 -h /tmp/www)'
         - >-
-          sh -c 'nc -z 127.0.0.1 22 ||
-          nohup socat TCP-LISTEN:22,fork,reuseaddr EXEC:/bin/true >/dev/null 2>&1 &'
+          sh -c 'nc -z 127.0.0.1 22 >/dev/null 2>&1 ||
+          (if command -v socat >/dev/null 2>&1; then
+          nohup socat TCP-LISTEN:22,fork,reuseaddr EXEC:/bin/true >/dev/null 2>&1 &
+          else nohup sh -c "while true; do nc -l -p 22 >/dev/null 2>&1; done" >/dev/null 2>&1 & fi)'
     h5:
       kind: linux
       image: ghcr.io/hellt/network-multitool:latest@sha256:a8d96c19e593e227d7b16d320a04256ba00434028f0adb9f7da206bf098c7140
