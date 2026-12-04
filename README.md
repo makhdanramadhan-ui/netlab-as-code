@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/makhdanramadhan-ui/netlab-as-code/actions/workflows/ci.yml/badge.svg)](https://github.com/makhdanramadhan-ui/netlab-as-code/actions/workflows/ci.yml)
 
+![netlab-as-code dashboard demo](docs/demo.gif)
+
 `netlab-as-code` defines a routed network lab as versioned source code so that topology creation, router configuration, and routing verification execute reproducibly from a single command sequence. Manual router CLI changes drift from documented intent and are difficult to repeat across environments; storing per-router parameters in structured YAML, rendering FRRouting (FRR) configurations with Ansible and Jinja2, and validating live forwarding and failover behavior with `pytest` turns network changes into testable, repeatable builds.
 
 ## Topology
@@ -69,11 +71,21 @@ Or run the full lifecycle in one command:
 make up deploy test down
 ```
 
-## Dashboard backend
+## Dashboard
 
-The repository includes a FastAPI backend (`netlab.dashboard`) that exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. Convergence time depends on recent topology changes: CI runs measured `129.49 ms` on a freshly converged lab and `5422.41 ms` immediately after the failover test suite, on the same `r1-eth1--r2-eth1` link.
+The repository includes a FastAPI backend (`netlab.dashboard`) and a React/TypeScript web UI (`web/`) served as static files from the same process. It exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. Convergence time depends on recent topology changes: CI runs measured `129.49 ms` on a freshly converged lab and `5422.41 ms` immediately after the failover test suite, on the same `r1-eth1--r2-eth1` link.
 
-Start the server on `127.0.0.1:8080`:
+![netlab-as-code dashboard topology view](docs/dashboard.png)
+
+Pages:
+
+- **Topology**: Live Cytoscape graph of `r1`-`r4`, `h1`, and `h2` updated via `WS /ws/state`. Selecting a router displays its interfaces, addresses, and OSPF neighbors; selecting a router-to-router link lets you take it down or bring it up.
+- **Routing**: Router selector showing live OSPF neighbor adjacencies and the FRR routing table.
+- **Tests**: Runs `pytest` on `tests/test_routing.py`, streams live output over `WS /ws/jobs/{id}`, shows per-test pass/fail results, and lists persisted run history.
+- **Control**: Runs `make up`, `make deploy`, and `make down` with live job output and conflict protection when another lab operation is active.
+- **Chaos**: Measures OSPF failover convergence time for a link on the active `h1` to `h2` path, compares old and new paths, displays live link state changes, and records run history.
+
+Build the UI if needed and start the server on `127.0.0.1:8080`:
 
 ```bash
 make dashboard
