@@ -117,7 +117,7 @@ def desired_records(spec: RouterSpec | SwitchSpec) -> dict[str, list[dict[str, A
         tmpl: dict[str, Any] = {"area": "backbone", "interfaces": iface.name}
         if iface.ospf_network == "point-to-point":
             tmpl["type"] = "ptp"
-        if iface.ospf_cost is not None:
+        if iface.ospf_cost is not None and int(iface.ospf_cost) != 1:
             tmpl["cost"] = int(iface.ospf_cost)
         if iface.passive:
             tmpl["passive"] = True
@@ -198,7 +198,9 @@ def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
             rec["type"] = "ptp"
         if row.get("passive") in (True, "yes", "true") or rec["interfaces"] == "loopback0":
             rec["passive"] = True
-        elif row.get("cost") is not None and str(row.get("cost", "")) != "":
+        elif (
+            row.get("cost") is not None and str(row.get("cost", "")) != "" and int(row["cost"]) != 1
+        ):
             rec["cost"] = int(row["cost"])
         return rec
     if section == "/ip firewall filter":
@@ -267,11 +269,29 @@ def fetch_current_records(
     return normalized, raw_by_section
 
 
+def _reconcile_passive_templates(
+    current: dict[str, list[dict[str, Any]]],
+    desired: dict[str, list[dict[str, Any]]],
+) -> None:
+    passive_keys = {
+        (item.get("area"), item.get("interfaces"))
+        for item in desired.get("/routing ospf interface-template", [])
+        if item.get("passive") is True
+    }
+    if not passive_keys:
+        return
+    for row in current.get("/routing ospf interface-template", []):
+        if "passive" not in row and "type" not in row and "cost" not in row:
+            if (row.get("area"), row.get("interfaces")) in passive_keys:
+                row["passive"] = True
+
+
 def compute_diff(
     router: str,
     current: dict[str, list[dict[str, Any]]],
     desired: dict[str, list[dict[str, Any]]],
 ) -> list[str]:
+    _reconcile_passive_templates(current, desired)
     cur_lines = format_records(current)
     des_lines = format_records(desired)
     return list(
@@ -287,6 +307,7 @@ def compute_diff(
 
 def apply_records(api: Api, desired: dict[str, list[dict[str, Any]]]) -> bool:
     current, raw_by_section = fetch_current_records(api)
+    _reconcile_passive_templates(current, desired)
     if format_records(current) == format_records(desired):
         return False
 
