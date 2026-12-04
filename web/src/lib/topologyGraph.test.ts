@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
+import {
+  buildGraphElements,
+  formatLinkLabel,
+  getNodePosition,
+  isRouterToRouterLink,
+} from "./topologyGraph";
+
+describe("topologyGraph", () => {
+  const nodes: NodeStatus[] = [
+    { name: "r1", kind: "linux", image: "frr", state: "running", management_ip: "172.20.20.2" },
+    { name: "r2", kind: "linux", image: "frr", state: "running", management_ip: "172.20.20.3" },
+    { name: "h1", kind: "linux", image: "multitool", state: "running", management_ip: "172.20.20.6" },
+  ];
+
+  const links: LinkStatus[] = [
+    {
+      id: "r1-eth1--r2-eth1",
+      endpoints: [
+        { node: "r1", interface: "eth1" },
+        { node: "r2", interface: "eth1" },
+      ],
+      state: "up",
+    },
+    {
+      id: "r1-eth3--h1-eth1",
+      endpoints: [
+        { node: "r1", interface: "eth3" },
+        { node: "h1", interface: "eth1" },
+      ],
+      state: "down",
+    },
+  ];
+
+  const neighbors: RouterNeighborSummary[] = [
+    {
+      router: "r1",
+      full_count: 2,
+      total_count: 2,
+      neighbors: [],
+    },
+  ];
+
+  it("maps nodes and links into Cytoscape elements with square positions", () => {
+    const elements = buildGraphElements(nodes, links, neighbors);
+    expect(elements).toHaveLength(5);
+
+    const r1 = elements.find((el) => el.group === "nodes" && el.data.id === "r1");
+    expect(r1?.data.label).toBe("r1\n2/2 Full");
+    expect(r1?.data.role).toBe("router");
+    expect(r1?.position).toEqual(getNodePosition("r1", 0));
+
+    const h1 = elements.find((el) => el.group === "nodes" && el.data.id === "h1");
+    expect(h1?.data.role).toBe("host");
+    expect(h1?.data.label).toBe("h1");
+
+    const r1r2 = elements.find((el) => el.group === "edges" && el.data.id === "r1-eth1--r2-eth1");
+    expect(r1r2?.data.state).toBe("up");
+    expect(r1r2?.data.routerToRouter).toBe(true);
+    expect(r1r2?.data.label).toBe("eth1 - eth1 (cost 10)");
+  });
+
+  it("classifies router-to-router links and formats labels", () => {
+    expect(isRouterToRouterLink(links[0]!)).toBe(true);
+    expect(isRouterToRouterLink(links[1]!)).toBe(false);
+    expect(formatLinkLabel(links[1]!)).toBe("eth3 - eth1");
+  });
+});

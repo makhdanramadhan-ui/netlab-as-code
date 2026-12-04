@@ -1,0 +1,131 @@
+import type {
+  ChaosRunsListResponse,
+  ConvergenceRequest,
+  ConvergenceResponse,
+  ErrorEnvelope,
+  JobAcceptedResponse,
+  JobDetailResponse,
+  LabStatusResponse,
+  LinkActionResponse,
+  RouterInterfacesResponse,
+  RouterNeighborsResponse,
+  RouterRoutesResponse,
+  TestRunDetail,
+  TestRunsListResponse,
+} from "./types";
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Record<string, unknown>;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : "Network error";
+    throw new ApiClientError(0, "api_unreachable", `Dashboard API unreachable: ${reason}`);
+  }
+
+  if (!response.ok) {
+    let parsed: ErrorEnvelope | null = null;
+    try {
+      parsed = (await response.json()) as ErrorEnvelope;
+    } catch {
+      parsed = null;
+    }
+    if (parsed?.error) {
+      throw new ApiClientError(
+        response.status,
+        parsed.error.code,
+        parsed.error.message,
+        parsed.error.details ?? {},
+      );
+    }
+    throw new ApiClientError(
+      response.status,
+      "http_error",
+      `Request failed with status ${response.status}`,
+    );
+  }
+
+  return (await response.json()) as T;
+}
+
+export function buildWsUrl(path: string): string {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${protocol}//${window.location.host}${path}`;
+}
+
+export function formatFriendlyApiError(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    if (err.code === "job_conflict" || err.status === 409) {
+      return "Another lab operation is running. Wait for it to finish before starting a new action.";
+    }
+    if (err.code === "link_not_on_path") {
+      return `Selected link is not on the active h1 to h2 path: ${err.message}`;
+    }
+    if (err.code === "api_unreachable" || err.status === 0) {
+      return "Dashboard API is unreachable. Check that the backend server is running on 127.0.0.1:8080.";
+    }
+    if (err.code === "router_unreachable") {
+      return "Router is unreachable. Start and deploy the lab first.";
+    }
+    return err.message;
+  }
+  return err instanceof Error ? err.message : "Unexpected error";
+}
+
+export const api = {
+  getLab: () => requestJson<LabStatusResponse>("/api/lab"),
+  labUp: () => requestJson<JobAcceptedResponse>("/api/lab/up", { method: "POST" }),
+  labDeploy: () => requestJson<JobAcceptedResponse>("/api/lab/deploy", { method: "POST" }),
+  labDown: () => requestJson<JobAcceptedResponse>("/api/lab/down", { method: "POST" }),
+  getRouterNeighbors: (name: string) =>
+    requestJson<RouterNeighborsResponse>(`/api/routers/${encodeURIComponent(name)}/ospf-neighbors`),
+  getRouterInterfaces: (name: string) =>
+    requestJson<RouterInterfacesResponse>(`/api/routers/${encodeURIComponent(name)}/interfaces`),
+  getRouterRoutes: (name: string) =>
+    requestJson<RouterRoutesResponse>(`/api/routers/${encodeURIComponent(name)}/routes`),
+  setLinkDown: (linkId: string) =>
+    requestJson<LinkActionResponse>(`/api/links/${encodeURIComponent(linkId)}/down`, {
+      method: "POST",
+    }),
+  setLinkUp: (linkId: string) =>
+    requestJson<LinkActionResponse>(`/api/links/${encodeURIComponent(linkId)}/up`, {
+      method: "POST",
+    }),
+  runTests: () => requestJson<JobAcceptedResponse>("/api/tests/run", { method: "POST" }),
+  listTestRuns: () => requestJson<TestRunsListResponse>("/api/tests/runs"),
+  getTestRun: (runId: string) =>
+    requestJson<TestRunDetail>(`/api/tests/runs/${encodeURIComponent(runId)}`),
+  getJob: (jobId: string) =>
+    requestJson<JobDetailResponse>(`/api/jobs/${encodeURIComponent(jobId)}`),
+  runConvergence: (body: ConvergenceRequest) =>
+    requestJson<ConvergenceResponse>("/api/chaos/convergence", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listChaosRuns: () => requestJson<ChaosRunsListResponse>("/api/chaos/runs"),
+};

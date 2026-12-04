@@ -53,6 +53,22 @@ class RouterNeighborsResponse(BaseModel):
     neighbors: list[OspfNeighborOut]
 
 
+class RouterInterfaceOut(BaseModel):
+    name: str
+    addresses: list[str]
+    admin_up: bool | None = None
+    oper_up: bool | None = None
+    ospf_cost: int | None = None
+    passive: bool = False
+
+
+class RouterInterfacesResponse(BaseModel):
+    router: str
+    router_id: str
+    loopback: str
+    interfaces: list[RouterInterfaceOut]
+
+
 class NextHopOut(BaseModel):
     ip: str | None = None
     interface: str

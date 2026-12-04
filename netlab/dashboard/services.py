@@ -23,6 +23,8 @@ from netlab.dashboard.schemas import (
     OspfNeighborOut,
     PathSnapshot,
     RouteEntryOut,
+    RouterInterfaceOut,
+    RouterInterfacesResponse,
     RouterNeighborsResponse,
     RouterNeighborSummary,
     RouterRoutesResponse,
@@ -161,6 +163,56 @@ def _validate_router(gateway: LabGateway, name: str) -> None:
             f"Unknown router '{name}'",
             details={"known_routers": sorted(routers.keys())},
         )
+
+
+def get_router_interfaces(gateway: LabGateway, name: str) -> RouterInterfacesResponse:
+    routers = gateway.load_routers()
+    if name not in routers:
+        raise ApiError(
+            404,
+            "router_not_found",
+            f"Unknown router '{name}'",
+            details={"known_routers": sorted(routers.keys())},
+        )
+    spec = routers[name]
+    live_ifaces = {}
+    try:
+        live_ifaces = gateway.get_interfaces(name)
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        live_ifaces = {}
+
+    interfaces: list[RouterInterfaceOut] = []
+    lo_live = live_ifaces.get("lo")
+    interfaces.append(
+        RouterInterfaceOut(
+            name="lo",
+            addresses=list(lo_live.addresses) if lo_live and lo_live.addresses else [spec.loopback],
+            admin_up=lo_live.admin_up if lo_live else None,
+            oper_up=lo_live.oper_up if lo_live else None,
+            ospf_cost=None,
+            passive=True,
+        )
+    )
+    for iface_spec in spec.interfaces:
+        live = live_ifaces.get(iface_spec.name)
+        interfaces.append(
+            RouterInterfaceOut(
+                name=iface_spec.name,
+                addresses=(
+                    list(live.addresses) if live and live.addresses else [iface_spec.address]
+                ),
+                admin_up=live.admin_up if live else None,
+                oper_up=live.oper_up if live else None,
+                ospf_cost=iface_spec.ospf_cost,
+                passive=iface_spec.passive,
+            )
+        )
+    return RouterInterfacesResponse(
+        router=name,
+        router_id=spec.router_id,
+        loopback=spec.loopback,
+        interfaces=interfaces,
+    )
 
 
 def get_router_neighbors(gateway: LabGateway, name: str) -> RouterNeighborsResponse:

@@ -154,6 +154,38 @@ Example response (`200 OK`, captured from CI run `47278351320`):
 }
 ```
 
+### `GET /api/routers/{name}/interfaces`
+
+Returns a router's `router_id`, `loopback`, and interfaces with live operational state (when the lab is running) and configured addresses/OSPF cost from inventory. Returns `404` if `name` is not in the inventory.
+
+Response shape (`200 OK`):
+
+```json
+{
+  "router": "r1",
+  "router_id": "10.255.0.1",
+  "loopback": "10.255.0.1/32",
+  "interfaces": [
+    {
+      "name": "lo",
+      "addresses": ["10.255.0.1/32"],
+      "admin_up": null,
+      "oper_up": null,
+      "ospf_cost": null,
+      "passive": true
+    },
+    {
+      "name": "eth1",
+      "addresses": ["10.0.0.0/31"],
+      "admin_up": true,
+      "oper_up": true,
+      "ospf_cost": 10,
+      "passive": false
+    }
+  ]
+}
+```
+
 ### `GET /api/routers/{name}/routes`
 
 Returns the routing table parsed from `vtysh` keyed by prefix. Returns `404` if `name` is not in the inventory.

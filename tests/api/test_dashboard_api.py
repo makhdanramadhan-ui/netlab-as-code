@@ -462,3 +462,51 @@ def test_ws_state_pushes_on_change_and_openapi(tmp_path: Path) -> None:
             updated = ws.receive_json()
             r1_link = next(link for link in updated["links"] if link["id"] == "r1-eth1--r2-eth1")
             assert r1_link["state"] == "down"
+
+
+def test_router_interfaces_and_spa_static_serving(tmp_path: Path) -> None:
+    dist_dir = tmp_path / "dist"
+    assets_dir = dist_dir / "assets"
+    assets_dir.mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<html><body>netlab-ui</body></html>", encoding="utf-8")
+    (assets_dir / "app.js").write_text("console.log('ok');", encoding="utf-8")
+
+    gw = FakeLabGateway()
+    app = create_app(
+        gateway=gw,
+        db_path=tmp_path / "dash.db",
+        static_dir=dist_dir,
+    )
+
+    with TestClient(app) as client:
+        ifaces_res = client.get("/api/routers/r1/interfaces")
+        assert ifaces_res.status_code == 200
+        ifaces_body = ifaces_res.json()
+        assert ifaces_body["router"] == "r1"
+        assert ifaces_body["router_id"] == "10.255.0.1"
+        assert ifaces_body["loopback"] == "10.255.0.1/32"
+        names = [i["name"] for i in ifaces_body["interfaces"]]
+        assert names == ["lo", "eth1", "eth2", "eth3"]
+        eth1 = next(i for i in ifaces_body["interfaces"] if i["name"] == "eth1")
+        assert eth1["addresses"] == ["10.0.0.0/31"]
+        assert eth1["oper_up"] is True
+        assert eth1["ospf_cost"] == 10
+
+        missing_res = client.get("/api/routers/r99/interfaces")
+        assert missing_res.status_code == 404
+        assert missing_res.json()["error"]["code"] == "router_not_found"
+
+        root_res = client.get("/")
+        assert root_res.status_code == 200
+        assert "netlab-ui" in root_res.text
+
+        spa_res = client.get("/routing")
+        assert spa_res.status_code == 200
+        assert "netlab-ui" in spa_res.text
+
+        asset_res = client.get("/assets/app.js")
+        assert asset_res.status_code == 200
+        assert "console.log" in asset_res.text
+
+        unknown_api = client.get("/api/does-not-exist")
+        assert unknown_api.status_code == 404

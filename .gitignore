@@ -8,3 +8,5 @@ clab-*/
 topology/clab-*/
 .clab.yml.bak
 *.retry
+web/node_modules/
+web/dist/

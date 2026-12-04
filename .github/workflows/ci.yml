@@ -19,6 +19,13 @@ jobs:
         with:
           enable-cache: true
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
       - name: Install Python dependencies
         run: uv sync --frozen
 
@@ -27,6 +34,15 @@ jobs:
 
       - name: Install containerlab
         run: curl -sL https://containerlab.dev/setup | sudo -E bash -s "all"
+
+      - name: Run frontend checks and build
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
 
       - name: Run linters
         run: make lint
@@ -52,6 +68,25 @@ jobs:
 
       - name: Run dashboard API live smoke check
         run: uv run python scripts/ci_smoke.py
+
+      - name: Run dashboard UI Playwright verification
+        run: |
+          uv run --with playwright python -m playwright install chromium --with-deps
+          uv run --with playwright python scripts/ci_ui_verify.py
+          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          video_file=$(ls artifacts/video/*.webm | head -n 1)
+          vf="fps=12,scale=960:-1:flags=lanczos,split[s0][s1]"
+          vf="${vf};[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer"
+          ffmpeg -y -i "$video_file" -vf "$vf" artifacts/demo.gif
+          ls -lh artifacts/demo.gif
+
+      - name: Upload UI screenshots and video artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-ui-artifacts
+          path: artifacts/
+          if-no-files-found: ignore
 
       - name: Run routing tests
         run: make test

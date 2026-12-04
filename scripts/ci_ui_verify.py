@@ -1,0 +1,179 @@
+import json
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import ConsoleMessage, Page, sync_playwright
+
+BASE_URL = "http://127.0.0.1:8080"
+ARTIFACTS_DIR = Path("artifacts")
+
+
+def _wait_ready(timeout: float = 20.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(f"{BASE_URL}/api/lab", timeout=2.0) as resp:
+                if resp.status == 200:
+                    return
+        except Exception:
+            pass
+        time.sleep(0.3)
+    raise RuntimeError("Dashboard server failed to become ready")
+
+
+def _wait_primary_path_ready(timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(f"{BASE_URL}/api/routers/r1/routes", timeout=3.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                entries = data.get("routes", {}).get("10.1.4.0/24", [])
+                if any(
+                    entry.get("selected")
+                    and any(
+                        nh.get("active") and nh.get("ip") == "10.0.0.1"
+                        for nh in entry.get("nexthops", [])
+                    )
+                    for entry in entries
+                ):
+                    return
+        except Exception:
+            pass
+        time.sleep(0.5)
+    raise RuntimeError("Primary path via 10.0.0.1 did not recover before chaos run")
+
+
+def _attach_error_listeners(page: Page, errors: list[str]) -> None:
+    def on_console(msg: ConsoleMessage) -> None:
+        if msg.type == "error":
+            errors.append(f"console.error: {msg.text}")
+
+    def on_pageerror(err: Exception) -> None:
+        errors.append(f"pageerror: {err}")
+
+    page.on("console", on_console)
+    page.on("pageerror", on_pageerror)
+
+
+def main() -> int:
+    ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+    video_dir = ARTIFACTS_DIR / "video"
+    video_dir.mkdir(parents=True, exist_ok=True)
+
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "netlab.dashboard.app:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8080",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+    errors: list[str] = []
+    try:
+        _wait_ready()
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            context = browser.new_context(viewport={"width": 1440, "height": 900})
+            page = context.new_page()
+            _attach_error_listeners(page, errors)
+
+            page.goto(f"{BASE_URL}/", wait_until="networkidle")
+            page.locator('[data-testid="topology-graph"][data-node-count="6"]').wait_for(
+                timeout=20000
+            )
+            page.get_by_text("Full/-").first.wait_for(timeout=45000)
+            page.screenshot(path=str(ARTIFACTS_DIR / "topology-1440x900.png"), full_page=True)
+
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.locator('[data-testid="topology-graph"][data-node-count="6"]').wait_for(
+                timeout=10000
+            )
+            page.screenshot(path=str(ARTIFACTS_DIR / "topology-390x844.png"), full_page=True)
+            page.set_viewport_size({"width": 1440, "height": 900})
+
+            page.get_by_role("link", name="Routing").click()
+            page.get_by_role("heading", name="Routing").wait_for(timeout=10000)
+            page.get_by_text("10.1.4.0/24").wait_for(timeout=15000)
+            page.get_by_text("10.0.0.1").first.wait_for(timeout=15000)
+            page.get_by_text("Full/-").first.wait_for(timeout=15000)
+            page.screenshot(path=str(ARTIFACTS_DIR / "routing-1440x900.png"), full_page=True)
+
+            page.get_by_role("link", name="Tests").click()
+            page.get_by_role("heading", name="Tests").wait_for(timeout=10000)
+            page.get_by_role("button", name="Run tests").click()
+            page.get_by_text("5/5 passed").first.wait_for(timeout=120000)
+            page.screenshot(path=str(ARTIFACTS_DIR / "tests-1440x900.png"), full_page=True)
+
+            page.get_by_role("link", name="Control").click()
+            page.get_by_role("heading", name="Control").wait_for(timeout=10000)
+            for label in ("Up", "Deploy", "Down"):
+                btn = page.get_by_role("button", name=label, exact=True)
+                btn.wait_for(timeout=5000)
+                if not btn.is_enabled():
+                    raise AssertionError(f"Expected Control button '{label}' to be enabled")
+            page.screenshot(path=str(ARTIFACTS_DIR / "control-1440x900.png"), full_page=True)
+            context.close()
+
+            _wait_primary_path_ready()
+            chaos_context = browser.new_context(
+                viewport={"width": 1440, "height": 900},
+                record_video_dir=str(video_dir),
+                record_video_size={"width": 1440, "height": 900},
+            )
+            chaos_page = chaos_context.new_page()
+            _attach_error_listeners(chaos_page, errors)
+            chaos_page.goto(f"{BASE_URL}/chaos", wait_until="networkidle")
+            link_chip = chaos_page.locator("button", has_text="r1-eth1--r2-eth1")
+            link_chip.wait_for(timeout=15000)
+            if link_chip.get_attribute("data-link-state") != "up":
+                raise AssertionError("Expected r1-eth1--r2-eth1 to start up")
+
+            chaos_page.get_by_role("button", name="Run convergence test").click()
+            chaos_page.locator(
+                'button[data-link-state="down"]', has_text="r1-eth1--r2-eth1"
+            ).wait_for(timeout=20000)
+            chaos_page.locator('[data-testid="chaos-convergence-ms"]').wait_for(timeout=60000)
+            chaos_page.locator(
+                'button[data-link-state="up"]', has_text="r1-eth1--r2-eth1"
+            ).wait_for(timeout=20000)
+
+            convergence_text = chaos_page.locator(
+                '[data-testid="chaos-convergence-ms"]'
+            ).inner_text()
+            if "ms" not in convergence_text:
+                raise AssertionError(f"Unexpected convergence text: {convergence_text}")
+
+            chaos_page.wait_for_timeout(1500)
+            chaos_page.screenshot(path=str(ARTIFACTS_DIR / "chaos-1440x900.png"), full_page=True)
+            chaos_context.close()
+            browser.close()
+
+        if errors:
+            raise AssertionError(f"Browser errors detected: {errors}")
+
+        videos = list(video_dir.glob("*.webm"))
+        if not videos:
+            raise AssertionError("No chaos video recorded")
+        print(f"UI verification succeeded. Recorded video: {videos[0]}")
+        return 0
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

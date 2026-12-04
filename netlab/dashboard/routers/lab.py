@@ -8,11 +8,13 @@ from netlab.dashboard.schemas import (
     JobAcceptedResponse,
     LabStatusResponse,
     LinkActionResponse,
+    RouterInterfacesResponse,
     RouterNeighborsResponse,
     RouterRoutesResponse,
 )
 from netlab.dashboard.services import (
     build_lab_status,
+    get_router_interfaces,
     get_router_neighbors,
     get_router_routes,
     set_link_action,
@@ -66,6 +68,15 @@ async def start_lab_down(jobs: JobsDep) -> JobAcceptedResponse:
 )
 def read_router_neighbors(name: str, gateway: GatewayDep) -> RouterNeighborsResponse:
     return get_router_neighbors(gateway, name)
+
+
+@router.get(
+    "/routers/{name}/interfaces",
+    response_model=RouterInterfacesResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+def read_router_interfaces(name: str, gateway: GatewayDep) -> RouterInterfacesResponse:
+    return get_router_interfaces(gateway, name)
 
 
 @router.get(

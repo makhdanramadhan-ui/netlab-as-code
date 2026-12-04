@@ -5,6 +5,8 @@ ignore: |
   .venv/
   .build/
   clab-*/
+  web/node_modules/
+  web/dist/
 
 rules:
   line-length:

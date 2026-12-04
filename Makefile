@@ -21,4 +21,5 @@ lint:
 	uv run ansible-lint
 
 dashboard:
+	@if [ ! -f web/dist/index.html ]; then (cd web && ([ -d node_modules ] || npm ci) && npm run build); fi
 	uv run uvicorn netlab.dashboard.app:app --host 127.0.0.1 --port 8080
