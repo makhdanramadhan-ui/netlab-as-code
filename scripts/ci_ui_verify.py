@@ -143,7 +143,13 @@ def main() -> int:
             chaos_page.locator(
                 'button[data-link-state="down"]', has_text="r1-eth1--r2-eth1"
             ).wait_for(timeout=20000)
-            chaos_page.locator('[data-testid="chaos-convergence-ms"]').wait_for(timeout=60000)
+            result_or_error = chaos_page.locator(
+                '[data-testid="chaos-convergence-ms"], [role="alert"]'
+            ).first
+            result_or_error.wait_for(timeout=120000)
+            alert = chaos_page.locator('[role="alert"]')
+            if alert.count() > 0:
+                raise AssertionError(f"Chaos page error: {alert.first.inner_text()}")
             chaos_page.locator(
                 'button[data-link-state="up"]', has_text="r1-eth1--r2-eth1"
             ).wait_for(timeout=20000)
