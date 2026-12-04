@@ -1,0 +1,84 @@
+---
+- name: Prepare local build directory
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Ensure build directory exists
+      ansible.builtin.file:
+        path: "{{ (playbook_dir + '/../.build') | realpath }}"
+        state: directory
+        mode: "0755"
+      changed_when: false
+
+- name: Plan configuration changes without applying
+  hosts: routers
+  gather_facts: false
+  vars:
+    build_dir: "{{ (playbook_dir + '/../.build') | realpath }}"
+    frr_conf: "{{ build_dir }}/{{ inventory_hostname }}.frr.conf"
+    frr_template: "{{ (playbook_dir + '/../templates/frr.conf.j2') | realpath }}"
+    ros_conf: "{{ build_dir }}/{{ inventory_hostname }}.routeros.rsc"
+    ros_template: "{{ (playbook_dir + '/../templates/routeros.rsc.j2') | realpath }}"
+    container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
+
+  tasks:
+    - name: Render FRR configuration locally
+      ansible.builtin.template:
+        src: "{{ frr_template }}"
+        dest: "{{ frr_conf }}"
+        mode: "0644"
+      delegate_to: localhost
+      when: (platform | default('frr')) == 'frr'
+
+    - name: Diff rendered FRR configuration against container
+      ansible.builtin.command:
+        cmd: "sh -c 'docker exec {{ container_name }} cat /etc/frr/frr.conf | diff -u - {{ frr_conf }} || true'"
+      register: frr_diff
+      delegate_to: localhost
+      changed_when: false
+      when: (platform | default('frr')) == 'frr'
+
+    - name: Show FRR plan diff
+      ansible.builtin.debug:
+        msg: "{{ frr_diff.stdout_lines if frr_diff.stdout_lines else ['No changes on ' + inventory_hostname] }}"
+      when: (platform | default('frr')) == 'frr'
+
+    - name: Render RouterOS configuration locally
+      ansible.builtin.template:
+        src: "{{ ros_template }}"
+        dest: "{{ ros_conf }}"
+        mode: "0644"
+      delegate_to: localhost
+      when: (platform | default('frr')) == 'routeros'
+
+    - name: Resolve RouterOS container management IP
+      ansible.builtin.command:
+        cmd: >-
+          docker inspect -f '{% raw %}{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}{% endraw %}' {{ container_name }}
+      register: ros_inspect
+      changed_when: false
+      delegate_to: localhost
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - ansible_host is not defined
+
+    - name: Set RouterOS target host
+      ansible.builtin.set_fact:
+        ros_target_host: "{{ ansible_host | default(ros_inspect.stdout | trim) }}"
+      when: (platform | default('frr')) == 'routeros'
+
+    - name: Plan RouterOS configuration diff
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.routeros_deploy plan
+          --router {{ inventory_hostname }}
+          --host {{ ros_target_host }}
+      register: ros_plan
+      delegate_to: localhost
+      changed_when: false
+      when: (platform | default('frr')) == 'routeros'
+
+    - name: Show RouterOS plan diff
+      ansible.builtin.debug:
+        var: ros_plan.stdout_lines
+      when: (platform | default('frr')) == 'routeros'

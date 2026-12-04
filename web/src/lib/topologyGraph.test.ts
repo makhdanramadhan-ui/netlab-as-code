@@ -9,9 +9,9 @@ import {
 
 describe("topologyGraph", () => {
   const nodes: NodeStatus[] = [
-    { name: "r1", kind: "linux", image: "frr", state: "running", management_ip: "172.20.20.2" },
-    { name: "r2", kind: "linux", image: "frr", state: "running", management_ip: "172.20.20.3" },
-    { name: "h1", kind: "linux", image: "multitool", state: "running", management_ip: "172.20.20.6" },
+    { name: "r1", kind: "linux", image: "frr", state: "running", management_ip: "172.20.20.2", platform: "frr" },
+    { name: "r3", kind: "mikrotik_ros", image: "vrnetlab/mikrotik_routeros:7.18.2", state: "running", management_ip: "172.20.20.4", platform: "routeros" },
+    { name: "h1", kind: "linux", image: "multitool", state: "running", management_ip: "172.20.20.6", platform: "host" },
   ];
 
   const links: LinkStatus[] = [
@@ -47,9 +47,14 @@ describe("topologyGraph", () => {
     expect(elements).toHaveLength(5);
 
     const r1 = elements.find((el) => el.group === "nodes" && el.data.id === "r1");
-    expect(r1?.data.label).toBe("r1\n2/2 Full");
+    expect(r1?.data.label).toBe("r1 (FRR)\n2/2 Full");
     expect(r1?.data.role).toBe("router");
+    expect(r1?.data.platform).toBe("FRR");
     expect(r1?.position).toEqual(getNodePosition("r1", 0));
+
+    const r3 = elements.find((el) => el.group === "nodes" && el.data.id === "r3");
+    expect(r3?.data.label).toBe("r3 (RouterOS)");
+    expect(r3?.data.platform).toBe("RouterOS");
 
     const h1 = elements.find((el) => el.group === "nodes" && el.data.id === "h1");
     expect(h1?.data.role).toBe("host");

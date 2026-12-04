@@ -1,0 +1,81 @@
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from netlab.inventory import load_inventory_hosts, load_routers
+
+
+def _latest_backup(backups_dir: Path, router: str, since_ts: float) -> Path | None:
+    candidates = sorted(
+        backups_dir.glob(f"{router}-*.rsc"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for path in candidates:
+        if path.stat().st_mtime >= since_ts - 2.0:
+            return path
+    return candidates[0] if candidates else None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--inventory", required=True)
+    args = parser.parse_args(argv)
+
+    start_ts = time.time()
+    apply_res = subprocess.run(
+        ["uv", "run", "ansible-playbook", "-i", args.inventory, "playbooks/apply.yml"],
+        check=False,
+    )
+    if apply_res.returncode != 0:
+        return apply_res.returncode
+
+    env = os.environ.copy()
+    env["NETLAB_INVENTORY"] = args.inventory
+    verify_res = subprocess.run(
+        ["uv", "run", "pytest", "-v"],
+        env=env,
+        check=False,
+    )
+    if verify_res.returncode == 0:
+        return 0
+
+    print("Verification failed; initiating rollback from pre-apply backups...", file=sys.stderr)
+    inv_hosts = load_inventory_hosts(Path(args.inventory))
+    routers = load_routers()
+    backups_dir = Path("backups")
+    for name in inv_hosts:
+        spec = routers.get(name)
+        if spec is None or spec.platform != "routeros":
+            continue
+        backup = _latest_backup(backups_dir, name, start_ts)
+        if backup is None:
+            print(f"No backup found for {name}; cannot roll back", file=sys.stderr)
+            continue
+        rb = subprocess.run(
+            [
+                "uv",
+                "run",
+                "python",
+                "-m",
+                "netlab.routeros_deploy",
+                "rollback",
+                "--router",
+                name,
+                "--inventory",
+                args.inventory,
+                "--backup",
+                str(backup),
+            ],
+            check=False,
+        )
+        if rb.returncode != 0:
+            print(f"Rollback failed for {name}", file=sys.stderr)
+    return verify_res.returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,300 @@
+import argparse
+import difflib
+import os
+import shlex
+import ssl
+import sys
+from pathlib import Path
+from typing import Any
+
+from librouteros import connect
+from librouteros.api import Api
+
+from netlab.inventory import DEFAULT_INVENTORY_DIR, load_inventory_hosts, load_routers
+from netlab.models import RouterSpec
+
+MANAGED_COMMENT = "netlab-managed"
+SECTIONS_ORDER = (
+    "/interface bridge",
+    "/ip address",
+    "/routing ospf instance",
+    "/routing ospf area",
+    "/routing ospf interface-template",
+)
+
+
+def _connect_api(host: str, username: str, password: str, port: int, use_ssl: bool) -> Api:
+    ssl_wrapper = None
+    if use_ssl:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        ssl_wrapper = ctx.wrap_socket
+    effective_port = 8729 if (use_ssl and port == 8728) else port
+    return connect(
+        host=host,
+        username=username,
+        password=password,
+        port=effective_port,
+        timeout=15.0,
+        ssl_wrapper=ssl_wrapper,
+    )
+
+
+def desired_records(spec: RouterSpec) -> dict[str, list[dict[str, Any]]]:
+    addresses: list[dict[str, Any]] = [
+        {"address": spec.loopback, "interface": "loopback0"},
+    ]
+    templates: list[dict[str, Any]] = [
+        {"area": "backbone", "interfaces": "loopback0", "passive": True},
+    ]
+    for iface in spec.interfaces:
+        addresses.append({"address": iface.address, "interface": iface.name})
+        tmpl: dict[str, Any] = {"area": "backbone", "interfaces": iface.name}
+        if iface.ospf_network == "point-to-point":
+            tmpl["type"] = "ptp"
+        if iface.ospf_cost is not None:
+            tmpl["cost"] = int(iface.ospf_cost)
+        if iface.passive:
+            tmpl["passive"] = True
+        templates.append(tmpl)
+
+    return {
+        "/interface bridge": [{"name": "loopback0"}],
+        "/ip address": addresses,
+        "/routing ospf instance": [
+            {"name": "default", "version": "2", "router-id": spec.router_id}
+        ],
+        "/routing ospf area": [{"name": "backbone", "area-id": "0.0.0.0", "instance": "default"}],
+        "/routing ospf interface-template": templates,
+    }
+
+
+def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
+    if section == "/interface bridge":
+        return {"name": str(row.get("name", ""))}
+    if section == "/ip address":
+        return {
+            "address": str(row.get("address", "")),
+            "interface": str(row.get("interface", "")),
+        }
+    if section == "/routing ospf instance":
+        return {
+            "name": str(row.get("name", "")),
+            "version": str(row.get("version", "2")),
+            "router-id": str(row.get("router-id", "")),
+        }
+    if section == "/routing ospf area":
+        return {
+            "name": str(row.get("name", "")),
+            "area-id": str(row.get("area-id", "0.0.0.0")),
+            "instance": str(row.get("instance", "default")),
+        }
+    if section == "/routing ospf interface-template":
+        rec: dict[str, Any] = {
+            "area": str(row.get("area", "")),
+            "interfaces": str(row.get("interfaces", "")),
+        }
+        if row.get("type") == "ptp":
+            rec["type"] = "ptp"
+        if row.get("cost") is not None and str(row.get("cost", "")) != "":
+            rec["cost"] = int(row["cost"])
+        if row.get("passive") in (True, "yes", "true"):
+            rec["passive"] = True
+        return rec
+    return {}
+
+
+def format_records(records: dict[str, list[dict[str, Any]]]) -> list[str]:
+    lines: list[str] = []
+    for section in SECTIONS_ORDER:
+        items = records.get(section, [])
+        if not items:
+            continue
+        lines.append(section)
+        rendered_items: list[str] = []
+        for item in items:
+            parts = []
+            for k in sorted(item.keys()):
+                v = item[k]
+                if isinstance(v, bool):
+                    parts.append(f"{k}={'yes' if v else 'no'}")
+                else:
+                    parts.append(f"{k}={v}")
+            rendered_items.append("add " + " ".join(parts) + f' comment="{MANAGED_COMMENT}"')
+        lines.extend(sorted(rendered_items))
+    return lines
+
+
+def _api_path(section: str) -> str:
+    return section.replace(" ", "/")
+
+
+def fetch_current_records(
+    api: Api,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+    normalized: dict[str, list[dict[str, Any]]] = {}
+    raw_by_section: dict[str, list[dict[str, Any]]] = {}
+    for section in SECTIONS_ORDER:
+        rows = [
+            row for row in api.path(_api_path(section)) if row.get("comment") == MANAGED_COMMENT
+        ]
+        raw_by_section[section] = rows
+        normalized[section] = [_normalize_record(section, row) for row in rows]
+    return normalized, raw_by_section
+
+
+def compute_diff(
+    router: str,
+    current: dict[str, list[dict[str, Any]]],
+    desired: dict[str, list[dict[str, Any]]],
+) -> list[str]:
+    cur_lines = format_records(current)
+    des_lines = format_records(desired)
+    return list(
+        difflib.unified_diff(
+            cur_lines,
+            des_lines,
+            fromfile=f"{router}:current",
+            tofile=f"{router}:desired",
+            lineterm="",
+        )
+    )
+
+
+def apply_records(api: Api, desired: dict[str, list[dict[str, Any]]]) -> bool:
+    current, raw_by_section = fetch_current_records(api)
+    if format_records(current) == format_records(desired):
+        return False
+
+    for section in reversed(SECTIONS_ORDER):
+        path = api.path(_api_path(section))
+        desired_items = desired.get(section, [])
+        for row in raw_by_section.get(section, []):
+            norm = _normalize_record(section, row)
+            if norm not in desired_items and ".id" in row:
+                path.remove(**{".id": row[".id"]})
+
+    current, _ = fetch_current_records(api)
+    for section in SECTIONS_ORDER:
+        path = api.path(_api_path(section))
+        existing = current.get(section, [])
+        for item in desired.get(section, []):
+            if item not in existing:
+                path.add(**item, comment=MANAGED_COMMENT)
+
+    return True
+
+
+def parse_backup_records(backup_text: str) -> dict[str, list[dict[str, Any]]]:
+    records: dict[str, list[dict[str, Any]]] = {s: [] for s in SECTIONS_ORDER}
+    current_section = ""
+    for raw_line in backup_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("/"):
+            matched = next(
+                (s for s in SECTIONS_ORDER if line == s or line.startswith(s + " add ")),
+                None,
+            )
+            if matched is None:
+                current_section = ""
+                continue
+            current_section = matched
+            if line == matched:
+                continue
+            line = line[len(matched) :].strip()
+        if current_section not in records or not line.startswith("add "):
+            continue
+        tokens = shlex.split(line[4:])
+        kv: dict[str, Any] = {}
+        for token in tokens:
+            if "=" not in token:
+                continue
+            k, v = token.split("=", 1)
+            if v == "yes":
+                kv[k] = True
+            elif v == "no":
+                kv[k] = False
+            else:
+                kv[k] = v
+        if kv.get("comment") == MANAGED_COMMENT:
+            records[current_section].append(_normalize_record(current_section, kv))
+    return records
+
+
+def _resolve_target(
+    router: str, host_arg: str | None, inventory_arg: str | None
+) -> tuple[str, int, bool]:
+    host = host_arg or ""
+    port = int(os.environ.get("ROUTEROS_API_PORT") or 8728)
+    use_ssl = os.environ.get("ROUTEROS_API_SSL", "").lower() in {"1", "true", "yes", "on"}
+    if not host and inventory_arg:
+        inv = load_inventory_hosts(Path(inventory_arg))
+        if router in inv and inv[router].ansible_host:
+            host = inv[router].ansible_host
+            port = int(os.environ.get("ROUTEROS_API_PORT") or inv[router].routeros_api_port)
+            if not os.environ.get("ROUTEROS_API_SSL"):
+                use_ssl = inv[router].routeros_api_ssl
+    if not host:
+        raise SystemExit(f"No management host resolved for '{router}'")
+    return host, port, use_ssl
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="routeros_deploy")
+    sub = parser.add_subparsers(dest="command", required=True)
+    for cmd in ("plan", "apply", "rollback"):
+        p = sub.add_parser(cmd)
+        p.add_argument("--router", required=True)
+        p.add_argument("--host", default="")
+        p.add_argument("--inventory", default="")
+        p.add_argument("--host-vars", default=str(DEFAULT_INVENTORY_DIR))
+        if cmd == "plan":
+            p.add_argument("--detailed-exitcode", action="store_true")
+        if cmd == "rollback":
+            p.add_argument("--backup", required=True)
+
+    args = parser.parse_args(argv)
+    routers = load_routers(Path(args.host_vars))
+    if args.router not in routers:
+        raise SystemExit(f"Unknown router '{args.router}'")
+    spec = routers[args.router]
+    host, port, use_ssl = _resolve_target(args.router, args.host, args.inventory)
+    username = os.environ.get("ROUTEROS_USER") or "admin"
+    password = os.environ.get("ROUTEROS_PASSWORD", "admin")
+
+    api = _connect_api(host, username, password, port, use_ssl)
+    try:
+        if args.command == "plan":
+            current, _ = fetch_current_records(api)
+            desired = desired_records(spec)
+            diff = compute_diff(args.router, current, desired)
+            if not diff:
+                print(f"{args.router}: no changes")
+                return 0
+            for line in diff:
+                print(line)
+            return 2 if args.detailed_exitcode else 0
+
+        if args.command == "apply":
+            desired = desired_records(spec)
+            changed = apply_records(api, desired)
+            print(f"{args.router}: {'changed' if changed else 'unchanged'}")
+            return 0
+
+        if args.command == "rollback":
+            backup_text = Path(args.backup).read_text(encoding="utf-8")
+            restored = parse_backup_records(backup_text)
+            changed = apply_records(api, restored)
+            status_msg = "changed" if changed else "already matched backup"
+            print(f"{args.router}: rolled back ({status_msg})")
+            return 0
+    finally:
+        api.close()
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

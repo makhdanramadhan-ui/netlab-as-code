@@ -7,7 +7,7 @@ import type {
 } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
 import { TopologyGraph, type TopologySelection } from "../components/TopologyGraph";
-import { isRouterNode, isRouterToRouterLink } from "../lib/topologyGraph";
+import { formatPlatformLabel, isRouterNode, isRouterToRouterLink } from "../lib/topologyGraph";
 
 interface TopologyPageProps {
   snapshot: StateSnapshotEvent | null;
@@ -152,6 +152,17 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
                 <div className="kv-card">
                   <div className="kv-label">Node</div>
                   <div className="kv-value mono">{selectedNode.name}</div>
+                </div>
+                <div className="kv-card">
+                  <div className="kv-label">Platform</div>
+                  <div className="kv-value">
+                    <StatusBadge
+                      label={formatPlatformLabel(
+                        selectedNode.platform ?? (isRouterNode(selectedNode.name) ? "frr" : "host"),
+                      )}
+                      tone={selectedNode.platform === "routeros" ? "warning" : "neutral"}
+                    />
+                  </div>
                 </div>
                 <div className="kv-card">
                   <div className="kv-label">State</div>

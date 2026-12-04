@@ -1,0 +1,174 @@
+from pathlib import Path
+
+from netlab.drivers.routeros import RouterOSDriver
+from netlab.inventory import load_inventory_hosts, load_routers
+from netlab.models import InterfaceSpec, RouterSpec
+from netlab.routeros_deploy import (
+    MANAGED_COMMENT,
+    apply_records,
+    compute_diff,
+    desired_records,
+    format_records,
+    parse_backup_records,
+)
+
+
+class _FakePath:
+    def __init__(self, rows: list[dict[str, object]]) -> None:
+        self._rows = rows
+
+    def __iter__(self):
+        return iter(list(self._rows))
+
+    def add(self, **kwargs: object) -> None:
+        next_id = f"*{len(self._rows) + 1}"
+        self._rows.append({".id": next_id, **kwargs})
+
+    def remove(self, **kwargs: object) -> None:
+        target_id = kwargs.get(".id")
+        self._rows[:] = [r for r in self._rows if r.get(".id") != target_id]
+
+    def update(self, **kwargs: object) -> None:
+        target_id = kwargs.get(".id")
+        for row in self._rows:
+            if row.get(".id") == target_id:
+                for k, v in kwargs.items():
+                    if k != ".id":
+                        row[k] = v
+
+
+class _FakeApi:
+    def __init__(self, store: dict[str, list[dict[str, object]]]) -> None:
+        self._store = store
+
+    def path(self, name: str) -> _FakePath:
+        return _FakePath(self._store.setdefault(name, []))
+
+    def close(self) -> None:
+        pass
+
+
+def test_load_routers_platforms_and_inventory_hosts(tmp_path: Path) -> None:
+    routers = load_routers()
+    assert routers["r1"].platform == "frr"
+    assert routers["r3"].platform == "routeros"
+    assert [i.name for i in routers["r3"].interfaces] == ["ether2", "ether3"]
+
+    inv_file = tmp_path / "devices.yml"
+    inv_file.write_text(
+        "all:\n"
+        "  children:\n"
+        "    routers:\n"
+        "      hosts:\n"
+        "        r3:\n"
+        "          ansible_host: 172.20.20.99\n"
+        "          routeros_api_port: 8729\n"
+        "          routeros_api_ssl: true\n",
+        encoding="utf-8",
+    )
+    hosts = load_inventory_hosts(inv_file)
+    assert hosts["r3"].ansible_host == "172.20.20.99"
+    assert hosts["r3"].routeros_api_port == 8729
+    assert hosts["r3"].routeros_api_ssl is True
+
+
+def test_routeros_deploy_plan_apply_idempotent_and_rollback() -> None:
+    spec = RouterSpec(
+        name="r3",
+        router_id="10.255.0.3",
+        loopback="10.255.0.3/32",
+        platform="routeros",
+        interfaces=(
+            InterfaceSpec("ether2", "10.0.0.3/31", "point-to-point", 100, False),
+            InterfaceSpec("ether3", "10.0.0.6/31", "point-to-point", 100, False),
+        ),
+    )
+    store: dict[str, list[dict[str, object]]] = {
+        "/ip/address": [
+            {".id": "*1", "address": "172.31.255.30/30", "interface": "ether1"},
+        ]
+    }
+    api = _FakeApi(store)
+    desired = desired_records(spec)
+
+    diff_before = compute_diff("r3", {}, desired)
+    assert any(line.startswith("+") for line in diff_before)
+
+    assert apply_records(api, desired) is True
+    assert apply_records(api, desired) is False
+    assert any(r.get("interface") == "ether1" for r in store["/ip/address"])
+
+    backup_text = "\n".join(format_records(desired))
+    parsed = parse_backup_records(backup_text)
+    assert format_records(parsed) == format_records(desired)
+
+    broken_spec = RouterSpec(
+        name="r3",
+        router_id="10.255.0.3",
+        loopback="10.255.0.3/32",
+        platform="routeros",
+        interfaces=(),
+    )
+    assert apply_records(api, desired_records(broken_spec)) is True
+    assert apply_records(api, parsed) is True
+    assert len([r for r in store["/ip/address"] if r.get("comment") == MANAGED_COMMENT]) == 3
+
+
+def test_routeros_driver_parses_neighbors_routes_and_interfaces(monkeypatch) -> None:
+    store: dict[str, list[dict[str, object]]] = {
+        "/routing/ospf/neighbor": [
+            {
+                "router-id": "10.255.0.1",
+                "state": "Full",
+                "interface": "ether2",
+                "address": "10.0.0.2",
+            }
+        ],
+        "/ip/route": [
+            {
+                "dst-address": "10.1.4.0/24",
+                "active": True,
+                "ospf": True,
+                "distance": 110,
+                "immediate-gw": "10.0.0.2%ether2",
+            },
+            {
+                "dst-address": "10.255.0.3/32",
+                "active": True,
+                "connect": True,
+                "distance": 0,
+                "immediate-gw": "loopback0",
+            },
+        ],
+        "/interface": [
+            {".id": "*1", "name": "ether2", "disabled": False, "running": True},
+            {".id": "*2", "name": "loopback0", "disabled": False, "running": True},
+        ],
+        "/ip/address": [
+            {"address": "10.0.0.3/31", "interface": "ether2", "disabled": False},
+            {"address": "10.255.0.3/32", "interface": "loopback0", "disabled": False},
+        ],
+    }
+    monkeypatch.setattr(
+        "netlab.drivers.routeros.connect",
+        lambda **kwargs: _FakeApi(store),
+    )
+
+    drv = RouterOSDriver("127.0.0.1", "admin", "admin")
+    nbrs = drv.get_ospf_neighbors()
+    assert len(nbrs) == 1
+    assert nbrs[0].neighbor_id == "10.255.0.1"
+    assert nbrs[0].state == "Full"
+    assert nbrs[0].interface == "ether2"
+
+    routes = drv.get_routes()
+    assert routes["10.1.4.0/24"][0].protocol == "ospf"
+    assert routes["10.1.4.0/24"][0].nexthops[0].ip == "10.0.0.2"
+    assert routes["10.1.4.0/24"][0].nexthops[0].interface == "ether2"
+
+    ifaces = drv.get_interfaces()
+    assert ifaces["ether2"].oper_up is True
+    assert ifaces["lo"].addresses == ("10.255.0.3/32",)
+
+    drv.set_link_state("ether2", up=False)
+    assert store["/interface"][0]["disabled"] is True

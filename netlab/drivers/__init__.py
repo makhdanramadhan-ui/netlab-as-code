@@ -1,0 +1,105 @@
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from netlab.docker import CONTAINER_PREFIX, container_name
+from netlab.drivers.base import DriverError, RouterDriver
+from netlab.drivers.frr import FrrDriver
+from netlab.drivers.routeros import RouterOSDriver
+from netlab.inventory import DEFAULT_INVENTORY_DIR, load_inventory_hosts, load_routers
+
+
+def _docker_management_ip(node: str, prefix: str = CONTAINER_PREFIX) -> str:
+    try:
+        result = subprocess.run(
+            ["docker", "inspect", container_name(node, prefix)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise DriverError(
+            f"docker CLI not found while resolving management IP for '{node}'"
+        ) from exc
+    if result.returncode != 0:
+        raise DriverError(f"Container '{container_name(node, prefix)}' not found")
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise DriverError(f"Invalid docker inspect output for '{node}'") from exc
+    if not payload:
+        raise DriverError(f"No inspect metadata for '{node}'")
+    networks = payload[0].get("NetworkSettings", {}).get("Networks", {})
+    for net in networks.values():
+        ip = net.get("IPAddress")
+        if ip:
+            return str(ip)
+    raise DriverError(f"No management IP found for container '{container_name(node, prefix)}'")
+
+
+def _parse_bool_env(name: str) -> bool | None:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return None
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def get_driver(
+    node: str,
+    prefix: str = CONTAINER_PREFIX,
+    host_vars_dir: Path = DEFAULT_INVENTORY_DIR,
+    inventory_path: Path | None = None,
+) -> RouterDriver:
+    routers = load_routers(host_vars_dir)
+    spec = routers.get(node)
+    if spec is None or spec.platform == "frr":
+        return FrrDriver(node, prefix=prefix)
+    if spec.platform != "routeros":
+        raise DriverError(f"Unsupported platform '{spec.platform}' for '{node}'")
+
+    inv_file = inventory_path
+    if inv_file is None:
+        env_inv = os.environ.get("NETLAB_INVENTORY")
+        if env_inv:
+            inv_file = Path(env_inv)
+
+    host: str | None = None
+    port = 8728
+    use_ssl = False
+    if inv_file is not None and inv_file.exists():
+        inv_hosts = load_inventory_hosts(inv_file)
+        inv_host = inv_hosts.get(node)
+        if inv_host is not None:
+            host = inv_host.ansible_host
+            port = inv_host.routeros_api_port
+            use_ssl = inv_host.routeros_api_ssl
+
+    if not host:
+        host = _docker_management_ip(node, prefix=prefix)
+
+    env_port = os.environ.get("ROUTEROS_API_PORT")
+    if env_port:
+        port = int(env_port)
+    env_ssl = _parse_bool_env("ROUTEROS_API_SSL")
+    if env_ssl is not None:
+        use_ssl = env_ssl
+
+    username = os.environ.get("ROUTEROS_USER") or "admin"
+    password = os.environ.get("ROUTEROS_PASSWORD", "admin")
+    return RouterOSDriver(
+        host=host,
+        username=username,
+        password=password,
+        port=port,
+        use_ssl=use_ssl,
+    )
+
+
+__all__ = [
+    "DriverError",
+    "FrrDriver",
+    "RouterDriver",
+    "RouterOSDriver",
+    "get_driver",
+]

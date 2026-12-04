@@ -1,0 +1,155 @@
+---
+- name: Prepare local build and backup directories
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Ensure build directory exists
+      ansible.builtin.file:
+        path: "{{ (playbook_dir + '/../.build') | realpath }}"
+        state: directory
+        mode: "0755"
+      changed_when: false
+
+    - name: Ensure backups directory exists
+      ansible.builtin.file:
+        path: "{{ (playbook_dir + '/../backups') | realpath }}"
+        state: directory
+        mode: "0755"
+      changed_when: false
+
+    - name: Capture backup timestamp
+      ansible.builtin.set_fact:
+        backup_ts: "{{ lookup('pipe', 'date -u +%Y%m%dT%H%M%SZ') }}"
+
+- name: Backup and apply router configurations
+  hosts: routers
+  gather_facts: false
+  vars:
+    build_dir: "{{ (playbook_dir + '/../.build') | realpath }}"
+    backups_dir: "{{ (playbook_dir + '/../backups') | realpath }}"
+    frr_conf: "{{ build_dir }}/{{ inventory_hostname }}.frr.conf"
+    frr_template: "{{ (playbook_dir + '/../templates/frr.conf.j2') | realpath }}"
+    ros_conf: "{{ build_dir }}/{{ inventory_hostname }}.routeros.rsc"
+    ros_template: "{{ (playbook_dir + '/../templates/routeros.rsc.j2') | realpath }}"
+    container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
+    backup_file: "{{ backups_dir }}/{{ inventory_hostname }}-{{ hostvars['localhost']['backup_ts'] }}.rsc"
+
+  tasks:
+    - name: Render FRR configuration locally
+      ansible.builtin.template:
+        src: "{{ frr_template }}"
+        dest: "{{ frr_conf }}"
+        mode: "0644"
+      delegate_to: localhost
+      when: (platform | default('frr')) == 'frr'
+
+    - name: Read checksum of rendered FRR configuration
+      ansible.builtin.stat:
+        path: "{{ frr_conf }}"
+        checksum_algorithm: sha256
+      register: local_stat
+      delegate_to: localhost
+      when: (platform | default('frr')) == 'frr'
+
+    - name: Read checksum of active FRR configuration in container
+      ansible.builtin.command:
+        cmd: "docker exec {{ container_name }} sha256sum /etc/frr/frr.conf"
+      register: remote_sha
+      delegate_to: localhost
+      changed_when: false
+      failed_when: false
+      when: (platform | default('frr')) == 'frr'
+
+    - name: Copy rendered FRR configuration into router container
+      ansible.builtin.command:
+        cmd: "docker cp {{ frr_conf }} {{ container_name }}:/etc/frr/frr.conf"
+      delegate_to: localhost
+      when:
+        - (platform | default('frr')) == 'frr'
+        - remote_sha.rc != 0 or (remote_sha.stdout.split()[0] | default('')) != local_stat.stat.checksum
+      changed_when: true
+
+    - name: Reload FRR configuration in router container
+      ansible.builtin.command:
+        cmd: >-
+          docker exec {{ container_name }} sh -c
+          'if [ -x /usr/lib/frr/frr-reload.py ]; then /usr/lib/frr/frr-reload.py --reload /etc/frr/frr.conf; else vtysh -b; fi'
+      delegate_to: localhost
+      when:
+        - (platform | default('frr')) == 'frr'
+        - remote_sha.rc != 0 or (remote_sha.stdout.split()[0] | default('')) != local_stat.stat.checksum
+      changed_when: true
+
+    - name: Render RouterOS configuration locally
+      ansible.builtin.template:
+        src: "{{ ros_template }}"
+        dest: "{{ ros_conf }}"
+        mode: "0644"
+      delegate_to: localhost
+      when: (platform | default('frr')) == 'routeros'
+
+    - name: Resolve RouterOS container management IP
+      ansible.builtin.command:
+        cmd: >-
+          docker inspect -f '{% raw %}{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}{% endraw %}' {{ container_name }}
+      register: ros_inspect
+      changed_when: false
+      delegate_to: localhost
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - ansible_host is not defined
+
+    - name: Set RouterOS target host
+      ansible.builtin.set_fact:
+        ros_target_host: "{{ ansible_host | default(ros_inspect.stdout | trim) }}"
+      when: (platform | default('frr')) == 'routeros'
+
+    - name: Wait for RouterOS API port to become reachable
+      ansible.builtin.wait_for:
+        host: "{{ ros_target_host }}"
+        port: "{{ routeros_api_port | default(8728) | int }}"
+        timeout: 180
+      delegate_to: localhost
+      when: (platform | default('frr')) == 'routeros'
+
+    - name: Export RouterOS configuration backup
+      community.routeros.command:
+        commands:
+          - /export terse
+      register: ros_export
+      changed_when: false
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - ansible_host is defined
+
+    - name: Save RouterOS backup file
+      ansible.builtin.copy:
+        content: "{{ ros_export.stdout[0] }}\n"
+        dest: "{{ backup_file }}"
+        mode: "0600"
+      delegate_to: localhost
+      changed_when: false
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - ansible_host is defined
+
+    - name: Print RouterOS restore command
+      ansible.builtin.debug:
+        msg: >-
+          Backup saved to {{ backup_file }}.
+          Restore: uv run python -m netlab.routeros_deploy rollback
+          --router {{ inventory_hostname }} --host {{ ros_target_host }} --backup {{ backup_file }}
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - ansible_host is defined
+
+    - name: Apply RouterOS configuration via API
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.routeros_deploy apply
+          --router {{ inventory_hostname }}
+          --host {{ ros_target_host }}
+      register: ros_apply
+      delegate_to: localhost
+      changed_when: "'changed' in ros_apply.stdout and 'unchanged' not in ros_apply.stdout"
+      when: (platform | default('frr')) == 'routeros'

@@ -8,8 +8,32 @@ on:
     branches: [main]
 
 jobs:
-  lab-ci:
+  build-chr:
     runs-on: ubuntu-latest
+    steps:
+      - name: Cache vrnetlab RouterOS CHR image
+        id: chr-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/vrnetlab-cache
+          key: vrnetlab-routeros-7.18.2-v1
+
+      - name: Build vrnetlab RouterOS CHR image
+        if: steps.chr-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/srl-labs/vrnetlab.git /tmp/vrnetlab
+          curl -fsSL "https://download.mikrotik.com/routeros/7.18.2/chr-7.18.2.vmdk.zip" -o /tmp/chr-7.18.2.vmdk.zip
+          unzip -o /tmp/chr-7.18.2.vmdk.zip -d /tmp/vrnetlab/mikrotik/routeros/
+          make -C /tmp/vrnetlab/mikrotik/routeros REGISTRY=vrnetlab/ docker-image
+          mkdir -p /tmp/vrnetlab-cache
+          docker save vrnetlab/mikrotik_routeros:7.18.2 | gzip > /tmp/vrnetlab-cache/vr-routeros-7.18.2.tar.gz
+
+  lab-ci:
+    needs: build-chr
+    runs-on: ubuntu-latest
+    env:
+      ROUTEROS_USER: admin
+      ROUTEROS_PASSWORD: admin
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,6 +55,21 @@ jobs:
 
       - name: Install Ansible collections
         run: uv run ansible-galaxy collection install -r requirements.yml
+
+      - name: Enable KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+          fi
+
+      - name: Load cached RouterOS CHR image
+        uses: actions/cache@v4
+        with:
+          path: /tmp/vrnetlab-cache
+          key: vrnetlab-routeros-7.18.2-v1
+
+      - name: Import RouterOS CHR image into Docker
+        run: docker load -i /tmp/vrnetlab-cache/vr-routeros-7.18.2.tar.gz
 
       - name: Install containerlab
         run: curl -sL https://containerlab.dev/setup | sudo -E bash -s "all"
@@ -95,3 +134,135 @@ jobs:
       - name: Destroy containerlab topology
         if: always()
         run: make down
+
+  device-ci:
+    needs: build-chr
+    runs-on: ubuntu-latest
+    env:
+      ROUTEROS_USER: admin
+      ROUTEROS_PASSWORD: admin
+      ANSIBLE_HOST_KEY_CHECKING: "False"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Install Ansible collections
+        run: uv run ansible-galaxy collection install -r requirements.yml
+
+      - name: Enable KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+          fi
+
+      - name: Load cached RouterOS CHR image
+        uses: actions/cache@v4
+        with:
+          path: /tmp/vrnetlab-cache
+          key: vrnetlab-routeros-7.18.2-v1
+
+      - name: Import RouterOS CHR image into Docker
+        run: docker load -i /tmp/vrnetlab-cache/vr-routeros-7.18.2.tar.gz
+
+      - name: Start standalone RouterOS CHR device
+        run: |
+          kvm_flag=""
+          if [ -e /dev/kvm ]; then
+            kvm_flag="--device /dev/kvm"
+          fi
+          docker run -d --name chr-device-test --privileged $kvm_flag \
+            vrnetlab/mikrotik_routeros:7.18.2 \
+            --username admin --password admin --hostname r3
+          chr_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' chr-device-test)
+          echo "CHR_IP=$chr_ip" >> "$GITHUB_ENV"
+          uv run python -c "
+          import socket, time, sys
+          host = '$chr_ip'
+          deadline = time.monotonic() + 180
+          while time.monotonic() < deadline:
+              try:
+                  with socket.create_connection((host, 8728), timeout=2):
+                      with socket.create_connection((host, 22), timeout=2):
+                          sys.exit(0)
+              except OSError:
+                  time.sleep(2)
+          sys.exit(1)
+          "
+
+      - name: Write devices-style inventory
+        run: |
+          cat > /tmp/devices.yml <<EOF
+          ---
+          all:
+            children:
+              routers:
+                hosts:
+                  r3:
+                    ansible_host: ${CHR_IP}
+                vars:
+                  ansible_connection: ansible.netcommon.network_cli
+                  ansible_network_os: community.routeros.routeros
+                  ansible_user: "{{ lookup('env', 'ROUTEROS_USER') | default('admin', true) }}"
+                  ansible_password: "{{ lookup('env', 'ROUTEROS_PASSWORD') }}"
+                  routeros_api_port: 8728
+                  routeros_api_ssl: false
+          EOF
+
+      - name: Plan initial changes
+        run: |
+          output=$(make plan INVENTORY=/tmp/devices.yml)
+          echo "$output"
+          echo "$output" | grep -q "loopback0"
+
+      - name: Apply configuration to CHR device
+        run: make apply INVENTORY=/tmp/devices.yml
+
+      - name: Verify zero changes on second plan
+        run: |
+          output=$(make plan INVENTORY=/tmp/devices.yml)
+          echo "$output"
+          echo "$output" | grep -q "r3: no changes"
+
+      - name: Verify idempotent second apply
+        run: |
+          set -o pipefail
+          output=$(make apply INVENTORY=/tmp/devices.yml)
+          echo "$output"
+          if echo "$output" | grep -Eq "changed=[1-9]"; then
+            echo "Second device apply reported changes"
+            exit 1
+          fi
+
+      - name: Run device-stage verification
+        run: make verify INVENTORY=/tmp/devices.yml
+
+      - name: Test automatic rollback on deliberately broken change
+        run: |
+          cat > inventory/host_vars/r3.yml <<EOF
+          ---
+          platform: routeros
+          router_id: 10.255.0.3
+          loopback: 10.255.0.3/32
+          interfaces: []
+          EOF
+          if make apply INVENTORY=/tmp/devices.yml; then
+            echo "Expected broken apply to fail and roll back"
+            exit 1
+          fi
+          git checkout -- inventory/host_vars/r3.yml
+          plan_after=$(make plan INVENTORY=/tmp/devices.yml)
+          echo "$plan_after"
+          echo "$plan_after" | grep -q "r3: no changes"
+          make verify INVENTORY=/tmp/devices.yml
+
+      - name: Remove standalone RouterOS CHR device
+        if: always()
+        run: docker rm -f chr-device-test

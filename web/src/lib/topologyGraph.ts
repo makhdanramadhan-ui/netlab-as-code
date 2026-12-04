@@ -18,9 +18,22 @@ const SQUARE_LAYOUT: Record<string, NodePosition> = {
 const LINK_COST_LABELS: Record<string, string> = {
   "r1-eth1--r2-eth1": "cost 10",
   "r2-eth2--r4-eth1": "cost 10",
-  "r1-eth2--r3-eth1": "cost 100",
-  "r3-eth2--r4-eth2": "cost 100",
+  "r1-eth2--r3-ether2": "cost 100",
+  "r3-ether3--r4-eth2": "cost 100",
 };
+
+export function formatPlatformLabel(platform?: string): string {
+  if (platform === "routeros") {
+    return "RouterOS";
+  }
+  if (platform === "frr") {
+    return "FRR";
+  }
+  if (!platform || platform === "host") {
+    return "Host";
+  }
+  return platform;
+}
 
 export function isRouterNode(name: string): boolean {
   return name.startsWith("r");
@@ -59,6 +72,7 @@ export interface GraphNodeData {
   id: string;
   label: string;
   role: "router" | "host";
+  platform: string;
   state: string;
   managementIp: string;
   fullNeighbors: number;
@@ -86,18 +100,23 @@ export function buildGraphElements(
 
   const nodeElements: ElementDefinition[] = nodes.map((node, index) => {
     const role = isRouterNode(node.name) ? "router" : "host";
+    const platformLabel = formatPlatformLabel(
+      node.platform ?? (role === "router" ? "frr" : "host"),
+    );
     const summary = neighborMap.get(node.name);
     const fullNeighbors = summary?.full_count ?? 0;
     const totalNeighbors = summary?.total_count ?? 0;
+    const baseLabel = role === "router" ? `${node.name} (${platformLabel})` : node.name;
     const label =
       role === "router" && node.state === "running" && totalNeighbors > 0
-        ? `${node.name}\n${fullNeighbors}/${totalNeighbors} Full`
-        : node.name;
+        ? `${baseLabel}\n${fullNeighbors}/${totalNeighbors} Full`
+        : baseLabel;
 
     const data: GraphNodeData = {
       id: node.name,
       label,
       role,
+      platform: platformLabel,
       state: node.state,
       managementIp: node.management_ip ?? "-",
       fullNeighbors,

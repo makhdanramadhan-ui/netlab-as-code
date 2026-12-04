@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.165.1",
+    "librouteros==4.2.2",
     "pyyaml==6.0.2",
     "uvicorn[standard]>=0.55.0",
 ]

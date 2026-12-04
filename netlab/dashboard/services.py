@@ -70,6 +70,7 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
                 image=node.image,
                 state=runtime.state,
                 management_ip=runtime.management_ip,
+                platform=node.platform,
             )
         )
 

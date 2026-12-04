@@ -22,6 +22,7 @@ class NodeStatus(BaseModel):
     image: str
     state: str
     management_ip: str | None = None
+    platform: str = "host"
 
 
 class LinkEndpoint(BaseModel):

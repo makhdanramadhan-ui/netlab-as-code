@@ -2,3 +2,5 @@
 collections:
   - name: community.docker
     version: "4.5.2"
+  - name: community.routeros
+    version: "3.24.0"

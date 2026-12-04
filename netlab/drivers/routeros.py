@@ -1,0 +1,172 @@
+import ssl
+from collections.abc import Iterator
+from contextlib import contextmanager
+from ipaddress import ip_address
+from typing import Any
+
+from librouteros import connect
+from librouteros.api import Api
+from librouteros.exceptions import LibRouterosError
+
+from netlab.drivers.base import DriverError
+from netlab.models import InterfaceState, NextHop, OspfNeighbor, RouteEntry
+
+
+def _parse_gateway(raw_gw: str, active: bool) -> tuple[NextHop, ...]:
+    if not raw_gw:
+        return ()
+    hops: list[NextHop] = []
+    for part in raw_gw.split(","):
+        item = part.strip()
+        if not item:
+            continue
+        if "%" in item:
+            ip_part, iface_part = item.split("%", 1)
+            hops.append(NextHop(ip=ip_part or None, interface=iface_part, active=active))
+            continue
+        try:
+            ip_address(item)
+            hops.append(NextHop(ip=item, interface="", active=active))
+        except ValueError:
+            hops.append(NextHop(ip=None, interface=item, active=active))
+    return tuple(hops)
+
+
+class RouterOSDriver:
+    def __init__(
+        self,
+        host: str,
+        username: str,
+        password: str,
+        port: int = 8728,
+        use_ssl: bool = False,
+        timeout: float = 10.0,
+    ) -> None:
+        self._host = host
+        self._username = username
+        self._password = password
+        self._port = 8729 if (use_ssl and port == 8728) else port
+        self._use_ssl = use_ssl
+        self._timeout = timeout
+
+    @contextmanager
+    def _api(self) -> Iterator[Api]:
+        ssl_wrapper = None
+        if self._use_ssl:
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            ssl_wrapper = ctx.wrap_socket
+        try:
+            api = connect(
+                host=self._host,
+                username=self._username,
+                password=self._password,
+                port=self._port,
+                timeout=self._timeout,
+                ssl_wrapper=ssl_wrapper,
+            )
+        except (LibRouterosError, OSError) as exc:
+            raise DriverError(f"RouterOS API connection failed for {self._host}: {exc}") from exc
+        try:
+            yield api
+        except LibRouterosError as exc:
+            raise DriverError(f"RouterOS API command failed for {self._host}: {exc}") from exc
+        finally:
+            api.close()
+
+    def get_ospf_neighbors(self) -> list[OspfNeighbor]:
+        with self._api() as api:
+            rows = list(api.path("/routing/ospf/neighbor"))
+        neighbors: list[OspfNeighbor] = []
+        for row in rows:
+            neighbors.append(
+                OspfNeighbor(
+                    neighbor_id=str(row.get("router-id", "")),
+                    state=str(row.get("state", "")),
+                    interface=str(row.get("interface", "")),
+                    address=str(row.get("address", "")),
+                )
+            )
+        return neighbors
+
+    def get_routes(self) -> dict[str, list[RouteEntry]]:
+        with self._api() as api:
+            rows = list(api.path("/ip/route"))
+        routes: dict[str, list[RouteEntry]] = {}
+        for row in rows:
+            dst = str(row.get("dst-address", ""))
+            if not dst:
+                continue
+            if "/" not in dst:
+                dst = f"{dst}/32"
+            active = bool(row.get("active", False))
+            protocol = (
+                "ospf"
+                if row.get("ospf")
+                else "connected"
+                if row.get("connect")
+                else "static"
+                if row.get("static")
+                else "unknown"
+            )
+            raw_gw = str(row.get("immediate-gw") or row.get("gateway") or "")
+            metric = int(row.get("distance", 0) or 0)
+            entry = RouteEntry(
+                prefix=dst,
+                protocol=protocol,
+                selected=active,
+                metric=metric,
+                nexthops=_parse_gateway(raw_gw, active),
+            )
+            routes.setdefault(dst, []).append(entry)
+        return routes
+
+    def get_interfaces(self) -> dict[str, InterfaceState]:
+        with self._api() as api:
+            iface_rows = list(api.path("/interface"))
+            addr_rows = list(api.path("/ip/address"))
+
+        addrs_by_iface: dict[str, list[str]] = {}
+        for addr in addr_rows:
+            if addr.get("disabled"):
+                continue
+            iface_name = str(addr.get("interface", ""))
+            ip_val = str(addr.get("address", ""))
+            if iface_name and ip_val:
+                addrs_by_iface.setdefault(iface_name, []).append(ip_val)
+
+        interfaces: dict[str, InterfaceState] = {}
+        for row in iface_rows:
+            name = str(row.get("name", ""))
+            if not name:
+                continue
+            interfaces[name] = InterfaceState(
+                name=name,
+                admin_up=not bool(row.get("disabled", False)),
+                oper_up=bool(row.get("running", False)),
+                addresses=tuple(addrs_by_iface.get(name, [])),
+            )
+
+        if "loopback0" in interfaces:
+            lo0 = interfaces["loopback0"]
+            if "lo" not in interfaces or not interfaces["lo"].addresses:
+                interfaces["lo"] = InterfaceState(
+                    name="lo",
+                    admin_up=lo0.admin_up,
+                    oper_up=lo0.oper_up,
+                    addresses=lo0.addresses,
+                )
+        return interfaces
+
+    def set_link_state(self, interface: str, up: bool) -> None:
+        with self._api() as api:
+            iface_path = api.path("/interface")
+            target: dict[str, Any] | None = None
+            for row in iface_path:
+                if row.get("name") == interface:
+                    target = row
+                    break
+            if target is None or ".id" not in target:
+                raise DriverError(f"Interface '{interface}' not found on {self._host}")
+            iface_path.update(**{".id": target[".id"], "disabled": not up})

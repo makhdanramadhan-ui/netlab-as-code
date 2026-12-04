@@ -18,6 +18,7 @@ export interface NodeStatus {
   image: string;
   state: string;
   management_ip: string | null;
+  platform?: string;
 }
 
 export interface LinkEndpoint {

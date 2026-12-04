@@ -28,6 +28,7 @@ class TopologyNode:
     name: str
     kind: str
     image: str
+    platform: str = "host"
 
 
 @dataclass(frozen=True)
@@ -117,7 +118,16 @@ class LiveLabGateway:
 
     def list_topology_nodes(self) -> list[TopologyNode]:
         nodes, _ = parse_topology(self._topology_path)
-        return nodes
+        routers = self.load_routers()
+        return [
+            TopologyNode(
+                name=node.name,
+                kind=node.kind,
+                image=node.image,
+                platform=routers[node.name].platform if node.name in routers else "host",
+            )
+            for node in nodes
+        ]
 
     def list_topology_links(self) -> list[TopologyLink]:
         _, links = parse_topology(self._topology_path)

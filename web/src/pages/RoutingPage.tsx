@@ -66,7 +66,7 @@ export function RoutingPage({ snapshot }: RoutingPageProps) {
         <div>
           <h1 className="page-title">Routing</h1>
           <p className="page-subtitle">
-            Live OSPF neighbor adjacencies and RIB entries from FRRouting.
+            Live OSPF neighbor adjacencies and RIB entries across FRR and RouterOS routers.
           </p>
         </div>
         <div className="field-row">

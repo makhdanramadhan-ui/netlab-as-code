@@ -16,6 +16,7 @@ class RouterSpec:
     router_id: str
     loopback: str
     interfaces: tuple[InterfaceSpec, ...]
+    platform: str = "frr"
 
 
 @dataclass(frozen=True)

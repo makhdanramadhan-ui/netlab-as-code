@@ -4,47 +4,50 @@
 
 ![netlab-as-code dashboard demo](docs/demo.gif)
 
-`netlab-as-code` defines a routed network lab as versioned source code so that topology creation, router configuration, and routing verification execute reproducibly from a single command sequence. Manual router CLI changes drift from documented intent and are difficult to repeat across environments; storing per-router parameters in structured YAML, rendering FRRouting (FRR) configurations with Ansible and Jinja2, and validating live forwarding and failover behavior with `pytest` turns network changes into testable, repeatable builds.
+`netlab-as-code` defines a routed network lab as versioned source code so that topology creation, router configuration, and routing verification execute reproducibly in two stages:
+
+1. **Lab stage**: Build and verify configurations in an emulated containerlab topology running FRRouting (FRR) and MikroTik RouterOS CHR.
+2. **Device stage**: Preview (`make plan`), apply (`make apply`), and verify (`make verify`) the same vendor-neutral YAML intent against real MikroTik RouterOS devices over their management IP.
 
 ## Topology
 
 ```mermaid
 graph LR
-    h1["h1 (10.1.1.10/24)"] ---|"eth1 - eth3"| r1["r1 (10.255.0.1/32)"]
-    r1 ---|"eth1 - eth1 (cost 10)"| r2["r2 (10.255.0.2/32)"]
-    r2 ---|"eth2 - eth1 (cost 10)"| r4["r4 (10.255.0.4/32)"]
-    r1 ---|"eth2 - eth1 (cost 100)"| r3["r3 (10.255.0.3/32)"]
-    r3 ---|"eth2 - eth2 (cost 100)"| r4
+    h1["h1 (10.1.1.10/24)"] ---|"eth1 - eth3"| r1["r1 FRR (10.255.0.1/32)"]
+    r1 ---|"eth1 - eth1 (cost 10)"| r2["r2 FRR (10.255.0.2/32)"]
+    r2 ---|"eth2 - eth1 (cost 10)"| r4["r4 FRR (10.255.0.4/32)"]
+    r1 ---|"eth2 - ether2 (cost 100)"| r3["r3 RouterOS (10.255.0.3/32)"]
+    r3 ---|"ether3 - eth2 (cost 100)"| r4
     r4 ---|"eth3 - eth1"| h2["h2 (10.1.4.10/24)"]
 ```
 
 ## Addressing
 
-| Node | Interface | IPv4 Address | Peer | OSPF Cost | Role |
-| --- | --- | --- | --- | --- | --- |
-| `r1` | `lo` | `10.255.0.1/32` | - | - | Router ID / Loopback |
-| `r1` | `eth1` | `10.0.0.0/31` | `r2:eth1` | `10` | Primary path |
-| `r1` | `eth2` | `10.0.0.2/31` | `r3:eth1` | `100` | Backup path |
-| `r1` | `eth3` | `10.1.1.1/24` | `h1:eth1` | - | LAN gateway (passive) |
-| `r2` | `lo` | `10.255.0.2/32` | - | - | Router ID / Loopback |
-| `r2` | `eth1` | `10.0.0.1/31` | `r1:eth1` | `10` | Primary path |
-| `r2` | `eth2` | `10.0.0.4/31` | `r4:eth1` | `10` | Primary path |
-| `r3` | `lo` | `10.255.0.3/32` | - | - | Router ID / Loopback |
-| `r3` | `eth1` | `10.0.0.3/31` | `r1:eth2` | `100` | Backup path |
-| `r3` | `eth2` | `10.0.0.6/31` | `r4:eth2` | `100` | Backup path |
-| `r4` | `lo` | `10.255.0.4/32` | - | - | Router ID / Loopback |
-| `r4` | `eth1` | `10.0.0.5/31` | `r2:eth2` | `10` | Primary path |
-| `r4` | `eth2` | `10.0.0.7/31` | `r3:eth2` | `100` | Backup path |
-| `r4` | `eth3` | `10.1.4.1/24` | `h2:eth1` | - | LAN gateway (passive) |
-| `h1` | `eth1` | `10.1.1.10/24` | `r1:eth3` | - | Host (default gw `10.1.1.1`) |
-| `h2` | `eth1` | `10.1.4.10/24` | `r4:eth3` | - | Host (default gw `10.1.4.1`) |
+| Node | Platform | Interface | IPv4 Address | Peer | OSPF Cost | Role |
+| --- | --- | --- | --- | --- | --- | --- |
+| `r1` | FRR | `lo` | `10.255.0.1/32` | - | - | Router ID / Loopback |
+| `r1` | FRR | `eth1` | `10.0.0.0/31` | `r2:eth1` | `10` | Primary path |
+| `r1` | FRR | `eth2` | `10.0.0.2/31` | `r3:ether2` | `100` | Backup path |
+| `r1` | FRR | `eth3` | `10.1.1.1/24` | `h1:eth1` | - | LAN gateway (passive) |
+| `r2` | FRR | `lo` | `10.255.0.2/32` | - | - | Router ID / Loopback |
+| `r2` | FRR | `eth1` | `10.0.0.1/31` | `r1:eth1` | `10` | Primary path |
+| `r2` | FRR | `eth2` | `10.0.0.4/31` | `r4:eth1` | `10` | Primary path |
+| `r3` | RouterOS | `lo` (`loopback0`) | `10.255.0.3/32` | - | - | Router ID / Loopback |
+| `r3` | RouterOS | `ether2` | `10.0.0.3/31` | `r1:eth2` | `100` | Backup path |
+| `r3` | RouterOS | `ether3` | `10.0.0.6/31` | `r4:eth2` | `100` | Backup path |
+| `r4` | FRR | `lo` | `10.255.0.4/32` | - | - | Router ID / Loopback |
+| `r4` | FRR | `eth1` | `10.0.0.5/31` | `r2:eth2` | `10` | Primary path |
+| `r4` | FRR | `eth2` | `10.0.0.7/31` | `r3:ether3` | `100` | Backup path |
+| `r4` | FRR | `eth3` | `10.1.4.1/24` | `h2:eth1` | - | LAN gateway (passive) |
+| `h1` | Linux | `eth1` | `10.1.1.10/24` | `r1:eth3` | - | Host (default gw `10.1.1.1`) |
+| `h2` | Linux | `eth1` | `10.1.4.10/24` | `r4:eth3` | - | Host (default gw `10.1.4.1`) |
 
 ## How It Works
 
-1. **Topology**: `topology/topology.clab.yml` defines four FRR 10.7.1 router containers (`r1` through `r4`) and two `network-multitool` host containers (`h1`, `h2`) wired in a square with two edge LANs. `topology/daemons` enables `zebra` and `ospfd` on each router.
-2. **Configuration as data**: Per-router interfaces, `/31` point-to-point addresses, loopbacks, and OSPF costs live in `inventory/host_vars/*.yml`. No raw `frr.conf` files are stored in Git. Running `playbooks/deploy.yml` renders `templates/frr.conf.j2` per router, compares SHA-256 checksums against `/etc/frr/frr.conf` inside each container, and reloads FRR only when the configuration differs.
-3. **Live state and tests**: The `netlab` package reads live OSPF neighbors, routing tables, and interface states through `docker exec <node> vtysh -c "<show command> json"`, and drives link state changes with `ip link set`. `pytest` imports `netlab` to verify control-plane adjacency, route installation, forwarding, primary path selection, and failover.
-4. **CI**: GitHub Actions runs on every push and pull request to `main` on `ubuntu-latest`. It installs dependencies and `containerlab`, runs all linters, deploys the topology, runs Ansible twice while asserting zero changes on the second run, executes `pytest`, and tears down the lab.
+1. **Topology**: `topology/topology.clab.yml` defines three FRR 10.7.1 router containers (`r1`, `r2`, `r4`), one MikroTik RouterOS 7.18.2 CHR VM via `vrnetlab` (`r3`, `kind: mikrotik_ros`), and two `network-multitool` host containers (`h1`, `h2`).
+2. **Configuration as data**: Per-router `platform`, interfaces, `/31` point-to-point addresses, loopbacks, and OSPF costs live in `inventory/host_vars/*.yml`. Ansible renders `templates/frr.conf.j2` for FRR nodes and `templates/routeros.rsc.j2` for RouterOS nodes from the same data.
+3. **Live state and tests**: `netlab` selects the `FrrDriver` (`docker exec vtysh`) or `RouterOSDriver` (`librouteros` over the RouterOS API, with optional API-SSL) from each router's `platform`. `pytest` runs the same verification suite across both platforms.
+4. **CI**: GitHub Actions runs on every push and pull request to `main` on `ubuntu-latest`: `build-chr` builds and caches the `vrnetlab` RouterOS 7.18.2 CHR image, `lab-ci` runs the mixed FRR/RouterOS lab and UI checks, and `device-ci` exercises the device stage end-to-end against a standalone CHR reached only by management IP.
 
 ## Requirements
 
@@ -70,6 +73,48 @@ Or run the full lifecycle in one command:
 ```bash
 make up deploy test down
 ```
+
+## Deploying to real routers
+
+After verifying intent in the emulated lab, deploy the same `inventory/host_vars/*.yml` definitions to MikroTik RouterOS devices over their management IP:
+
+1. Create an inventory file from `inventory/devices.example.yml`:
+
+```yaml
+all:
+  children:
+    routers:
+      hosts:
+        r3:
+          ansible_host: 192.0.2.13
+      vars:
+        ansible_connection: ansible.netcommon.network_cli
+        ansible_network_os: community.routeros.routeros
+        ansible_user: "{{ lookup('env', 'ROUTEROS_USER') | default('admin', true) }}"
+        ansible_password: "{{ lookup('env', 'ROUTEROS_PASSWORD') }}"
+        routeros_api_port: "{{ lookup('env', 'ROUTEROS_API_PORT') | default('8728', true) | int }}"
+        routeros_api_ssl: "{{ (lookup('env', 'ROUTEROS_API_SSL') | default('false', true)) | bool }}"
+```
+
+2. Export credentials via environment variables (or Ansible Vault) without committing secrets:
+   - `ROUTEROS_USER`: RouterOS username (defaults to `admin`).
+   - `ROUTEROS_PASSWORD`: RouterOS password (CI uses throwaway `admin` credentials for the ephemeral CHR container).
+   - `ROUTEROS_API_PORT`: RouterOS API port (defaults to `8728`, or `8729` when `ROUTEROS_API_SSL=true`).
+   - `ROUTEROS_API_SSL`: Set `true` to connect over API-SSL.
+
+3. Preview, apply, and verify:
+
+```bash
+make plan INVENTORY=devices.yml
+make apply INVENTORY=devices.yml
+make verify INVENTORY=devices.yml
+```
+
+- `make plan INVENTORY=<file>` compares the desired `netlab-managed` RouterOS state against the live device over the RouterOS API and prints a unified diff without modifying the router. It reports no changes on an already-configured device.
+- `make apply INVENTORY=<file>` exports a full `/export terse` backup to `backups/<host>-<timestamp>.rsc` (gitignored), prints the restore command, applies changes idempotently, and runs `make verify INVENTORY=<file>`. If verification fails, it automatically rolls back the `netlab-managed` configuration to the pre-apply backup.
+- `make verify INVENTORY=<file>` runs `pytest` against the devices in `<file>`.
+
+The device path was verified against MikroTik RouterOS CHR (`7.18.2`) in CI and has not been run against physical hardware.
 
 ## Dashboard
 
