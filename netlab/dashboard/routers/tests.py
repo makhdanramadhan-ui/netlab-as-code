@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/tests", tags=["tests"])
     "/run",
     response_model=JobAcceptedResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    responses={409: {"model": ErrorResponse}},
 )
 async def run_tests(jobs: JobsDep, db: DbDep) -> JobAcceptedResponse:
     run_id = uuid.uuid4().hex[:12]
@@ -68,7 +69,7 @@ async def run_tests(jobs: JobsDep, db: DbDep) -> JobAcceptedResponse:
         "tests/test_routing.py",
         f"--junitxml={Path('.build') / f'junit-{run_id}.xml'}",
     ]
-    job = jobs.start_job("tests_run", cmd, mutating=False, on_complete=on_complete)
+    job = jobs.start_job("tests_run", cmd, mutating=True, on_complete=on_complete)
     db.create_test_run(run_id=run_id, job_id=job.id, started_at=job.created_at)
     return JobAcceptedResponse(job_id=job.id, kind=job.kind, status=job.status, run_id=run_id)
 

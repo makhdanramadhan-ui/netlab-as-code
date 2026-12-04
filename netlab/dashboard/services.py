@@ -5,6 +5,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from ipaddress import ip_interface
 from pathlib import Path
+from typing import Literal
 
 from netlab.dashboard.db import DashboardDB
 from netlab.dashboard.errors import ApiError
@@ -321,7 +322,21 @@ def run_convergence_test(
     created_at = utc_now_iso()
     run_id = uuid.uuid4().hex[:12]
     old_path = _capture_path(gateway, PRIMARY_ROUTER)
+    a_ip = _router_interface_ip(gateway, link.a_node, link.a_interface)
     b_ip = _router_interface_ip(gateway, link.b_node, link.b_interface)
+    path_ips = set(old_path.nexthops) | set(old_path.traceroute_hops)
+    link_ips = {ip for ip in (a_ip, b_ip) if ip is not None}
+    if not (link_ips & path_ips):
+        raise ApiError(
+            400,
+            "link_not_on_path",
+            f"Link '{req.link_id}' is not on the current h1->h2 primary path",
+            details={
+                "link_id": req.link_id,
+                "nexthops": old_path.nexthops,
+                "traceroute_hops": old_path.traceroute_hops,
+            },
+        )
     b_router_id = routers[link.b_node].router_id
 
     t0 = time.monotonic()
@@ -392,11 +407,11 @@ def run_convergence_test(
                 restored = False
 
     finished_at = utc_now_iso()
-    status = "succeeded" if converged else "timeout"
+    status: Literal["succeeded", "timeout", "failed"] = "succeeded" if converged else "timeout"
     summary = ChaosRunSummary(
         id=run_id,
         link_id=req.link_id,
-        status=status,  # type: ignore[arg-type]
+        status=status,
         convergence_ms=convergence_ms,
         old_path=old_path,
         new_path=new_path,

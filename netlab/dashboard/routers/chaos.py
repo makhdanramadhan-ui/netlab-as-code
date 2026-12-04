@@ -2,7 +2,7 @@ import asyncio
 
 from fastapi import APIRouter
 
-from netlab.dashboard.deps import DbDep, GatewayDep
+from netlab.dashboard.deps import DbDep, GatewayDep, JobsDep
 from netlab.dashboard.schemas import (
     ChaosRunsListResponse,
     ConvergenceRequest,
@@ -20,6 +20,7 @@ router = APIRouter(prefix="/api/chaos", tags=["chaos"])
     responses={
         400: {"model": ErrorResponse},
         404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
         504: {"model": ErrorResponse},
     },
 )
@@ -27,8 +28,10 @@ async def trigger_convergence(
     req: ConvergenceRequest,
     gateway: GatewayDep,
     db: DbDep,
+    jobs: JobsDep,
 ) -> ConvergenceResponse:
-    return await asyncio.to_thread(run_convergence_test, gateway, db, req)
+    with jobs.lab_lock("chaos_convergence"):
+        return await asyncio.to_thread(run_convergence_test, gateway, db, req)
 
 
 @router.get("/runs", response_model=ChaosRunsListResponse)

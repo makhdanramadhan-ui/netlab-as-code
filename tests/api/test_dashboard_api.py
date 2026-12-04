@@ -1,6 +1,8 @@
 import asyncio
+import threading
 import time
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -351,6 +353,14 @@ def test_chaos_convergence_success_and_timeout(tmp_path: Path) -> None:
         )
         assert bad_field.status_code == 422
 
+        off_path = client.post(
+            "/api/chaos/convergence",
+            json={"link_id": "r1-eth2--r3-eth1"},
+        )
+        assert off_path.status_code == 400
+        assert off_path.json()["error"]["code"] == "link_not_on_path"
+        assert gw.link_up[("r1", "eth2")] is True
+
     failing_gw = FakeLabGateway(fail_convergence=True)
     app_timeout = create_app(gateway=failing_gw, db_path=tmp_path / "dash_timeout.db")
     with TestClient(app_timeout) as client:
@@ -362,9 +372,70 @@ def test_chaos_convergence_success_and_timeout(tmp_path: Path) -> None:
         assert timeout_resp.json()["error"]["code"] == "convergence_timeout"
         assert failing_gw.link_up[("r1", "eth1")] is True
 
+        after_timeout = client.post("/api/lab/up")
+        assert after_timeout.status_code == 202
+
         runs = client.get("/api/chaos/runs").json()["runs"]
         assert len(runs) == 1
         assert runs[0]["status"] == "timeout"
+
+
+def test_unified_lab_lock_conflicts(tmp_path: Path) -> None:
+    hold = asyncio.Event()
+    runner = FakeProcessRunner(hold_event=hold)
+    app = create_app(gateway=FakeLabGateway(), db_path=tmp_path / "dash_lock.db", runner=runner)
+
+    with TestClient(app) as client:
+        first = client.post("/api/lab/up")
+        assert first.status_code == 202
+
+        tests_conflict = client.post("/api/tests/run")
+        assert tests_conflict.status_code == 409
+        assert tests_conflict.json()["error"]["code"] == "job_conflict"
+
+        link_conflict = client.post("/api/links/r1-eth1--r2-eth1/down")
+        assert link_conflict.status_code == 409
+        assert link_conflict.json()["error"]["code"] == "job_conflict"
+
+        chaos_conflict = client.post(
+            "/api/chaos/convergence",
+            json={"link_id": "r1-eth1--r2-eth1"},
+        )
+        assert chaos_conflict.status_code == 409
+        assert chaos_conflict.json()["error"]["code"] == "job_conflict"
+        hold.set()
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingPingGateway(FakeLabGateway):
+        def ping(self, host: str, target: str, count: int = 1, timeout: int = 1) -> bool:
+            entered.set()
+            release.wait(timeout=5.0)
+            return super().ping(host, target, count=count, timeout=timeout)
+
+    blocking_app = create_app(
+        gateway=BlockingPingGateway(),
+        db_path=tmp_path / "dash_chaos_lock.db",
+        runner=FakeProcessRunner(),
+    )
+    with TestClient(blocking_app) as client:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(
+                client.post,
+                "/api/chaos/convergence",
+                json={"link_id": "r1-eth1--r2-eth1", "restore": False, "timeout_seconds": 5.0},
+            )
+            assert entered.wait(timeout=5.0)
+            tests_while_chaos = client.post("/api/tests/run")
+            assert tests_while_chaos.status_code == 409
+            assert tests_while_chaos.json()["error"]["code"] == "job_conflict"
+            release.set()
+            chaos_res = fut.result(timeout=5.0)
+            assert chaos_res.status_code == 200
+
+        tests_after_chaos = client.post("/api/tests/run")
+        assert tests_after_chaos.status_code == 202
 
 
 def test_ws_state_pushes_on_change_and_openapi(tmp_path: Path) -> None:

@@ -200,7 +200,7 @@ Response (`202 Accepted`):
 
 ### `POST /api/tests/run`
 
-Starts `pytest` on `tests/test_routing.py` with JUnit XML output as a background job and stores the run and per-test results in SQLite.
+Starts `pytest` on `tests/test_routing.py` with JUnit XML output as a background job and stores the run and per-test results in SQLite. Acquires the lab mutation lock; returns `409 Conflict` (`code: "job_conflict"`) if another lab-mutating operation is already running.
 
 Example response (`202 Accepted`, captured from CI run `47278351320`):
 
@@ -333,7 +333,7 @@ Closes with WebSocket code `4404` if the job does not exist.
 
 ### `POST /api/links/{link_id}/down` and `POST /api/links/{link_id}/up`
 
-Brings the router interface for `link_id` down or up. Returns `404` if `link_id` is not in the topology.
+Brings the router interface for `link_id` down or up. Acquires the lab mutation lock; returns `409 Conflict` (`code: "job_conflict"`) if another lab-mutating operation is running, or `404` if `link_id` is not in the topology.
 
 Response (`200 OK`):
 
@@ -349,7 +349,7 @@ Response (`200 OK`):
 
 ### `POST /api/chaos/convergence`
 
-Measures OSPF failover convergence time for a router-to-router `link_id`: records `t0`, brings the link down, polls routing state and `h1 -> h2` reachability until the failed link is bypassed, and optionally restores the link and waits for the primary path to return. Persists the measurement in SQLite. Returns `504` (`code: "convergence_timeout"`) if convergence does not complete within `timeout_seconds` (`1.0` to `120.0`, default `45.0`).
+Measures OSPF failover convergence time for a router-to-router `link_id`: records `t0`, brings the link down, polls routing state and `h1 -> h2` reachability until the failed link is bypassed, and optionally restores the link and waits for the primary path to return. Persists the measurement in SQLite. Acquires the lab mutation lock (`409` `job_conflict` if busy). Returns `400` (`code: "invalid_link"`) if the link is not router-to-router, `400` (`code: "link_not_on_path"`) if the link is not on the current `h1 -> h2` primary path, `404` (`code: "link_not_found"`) for unknown links, or `504` (`code: "convergence_timeout"`) if convergence does not complete within `timeout_seconds` (`1.0` to `120.0`, default `45.0`).
 
 Request body:
 

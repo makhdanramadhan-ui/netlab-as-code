@@ -1,7 +1,7 @@
 import asyncio
 import contextlib
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -87,7 +87,29 @@ class JobManager:
         self._repo_root = repo_root
         self._jobs: dict[str, JobRecord] = {}
         self._tasks: set[asyncio.Task[None]] = set()
-        self._active_mutating_job_id: str | None = None
+        self._active_lab_op: tuple[str, str] | None = None
+
+    def _check_lab_lock(self) -> None:
+        if self._active_lab_op is None:
+            return
+        op_id, op_kind = self._active_lab_op
+        raise ApiError(
+            409,
+            "job_conflict",
+            "Another lab-mutating operation is already running",
+            details={"active_job_id": op_id, "active_kind": op_kind},
+        )
+
+    @contextlib.contextmanager
+    def lab_lock(self, kind: str) -> Iterator[str]:
+        self._check_lab_lock()
+        op_id = uuid.uuid4().hex[:12]
+        self._active_lab_op = (op_id, kind)
+        try:
+            yield op_id
+        finally:
+            if self._active_lab_op is not None and self._active_lab_op[0] == op_id:
+                self._active_lab_op = None
 
     def get_job(self, job_id: str) -> JobRecord:
         job = self._jobs.get(job_id)
@@ -102,15 +124,8 @@ class JobManager:
         mutating: bool = False,
         on_complete: Callable[[int, list[str]], Awaitable[None] | None] | None = None,
     ) -> JobRecord:
-        if mutating and self._active_mutating_job_id is not None:
-            active = self._jobs.get(self._active_mutating_job_id)
-            if active is not None and active.status in ("queued", "running"):
-                raise ApiError(
-                    409,
-                    "job_conflict",
-                    "Another lab-mutating job is already running",
-                    details={"active_job_id": active.id, "active_kind": active.kind},
-                )
+        if mutating:
+            self._check_lab_lock()
 
         job_id = uuid.uuid4().hex[:12]
         job = JobRecord(
@@ -122,7 +137,7 @@ class JobManager:
         )
         self._jobs[job_id] = job
         if mutating:
-            self._active_mutating_job_id = job_id
+            self._active_lab_op = (job_id, kind)
 
         task = asyncio.create_task(self._execute_job(job, cmd, on_complete))
         self._tasks.add(task)
@@ -182,8 +197,12 @@ class JobManager:
             job.error = str(exc)
         finally:
             job.finished_at = utc_now_iso()
-            if job.mutating and self._active_mutating_job_id == job.id:
-                self._active_mutating_job_id = None
+            if (
+                job.mutating
+                and self._active_lab_op is not None
+                and self._active_lab_op[0] == job.id
+            ):
+                self._active_lab_op = None
             if on_complete is not None:
                 try:
                     res = on_complete(exit_code, job.output_lines)
