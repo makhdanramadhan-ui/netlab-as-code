@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from librouteros.exceptions import TrapError
 
-from netlab.inventory import load_aps
+from netlab.inventory import DEFAULT_INVENTORY_DIR, load_aps
 from netlab.models import ApSpec, ApVlanSpec, RadioSpec, SsidSpec
 from netlab.wireless import (
     REDACTED_VALUE,
@@ -19,7 +19,7 @@ from netlab.wireless import (
 
 
 def test_load_aps_from_inventory() -> None:
-    aps = load_aps()
+    aps = load_aps(DEFAULT_INVENTORY_DIR)
     assert "ap1" in aps
     ap1 = aps["ap1"]
     assert ap1.platform == "openwrt"
@@ -38,7 +38,7 @@ def test_render_and_validate_openwrt_uci_with_redaction(
     monkeypatch.setenv("NETLAB_WIFI_CORP_PSK", corp_secret)
     monkeypatch.setenv("NETLAB_WIFI_GUEST_PSK", guest_secret)
 
-    ap1 = load_aps()["ap1"]
+    ap1 = load_aps(DEFAULT_INVENTORY_DIR)["ap1"]
     net_redacted, wifi_redacted = render_openwrt_uci(ap1, redact=True)
     assert validate_openwrt_uci(net_redacted, wifi_redacted, ap1, expect_redacted=True) == []
     assert corp_secret not in wifi_redacted

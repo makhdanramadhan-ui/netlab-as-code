@@ -66,6 +66,14 @@ rules:
     protocol: icmp
     action: accept
     description: Allow ICMP between branch LANs
+  - id: allow-branch-traceroute
+    chain: forward
+    src_zone: branches
+    dst_zone: branches
+    protocol: udp
+    port: "33434-33534"
+    action: accept
+    description: Allow UDP traceroute probes between branch LANs
   - id: deny-branch-ssh
     chain: forward
     src_zone: branches

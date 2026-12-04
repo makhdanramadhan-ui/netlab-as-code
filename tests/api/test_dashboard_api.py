@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from netlab.dashboard.app import create_app
@@ -667,7 +668,8 @@ def test_switch_vlans_and_mac_table_endpoints(tmp_path: Path) -> None:
         assert missing_res.status_code == 404
 
 
-def test_policy_endpoint(tmp_path: Path) -> None:
+def test_policy_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NETLAB_LAB", "sample")
     app = create_app(gateway=FakeLabGateway(), db_path=tmp_path / "dash.db")
     with TestClient(app) as client:
         res = client.get("/api/policy")

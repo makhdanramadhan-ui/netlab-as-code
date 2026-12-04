@@ -1,7 +1,12 @@
 from pathlib import Path
 
 from netlab.drivers.routeros import RouterOSDriver
-from netlab.inventory import load_inventory_hosts, load_routers, load_switches
+from netlab.inventory import (
+    DEFAULT_INVENTORY_DIR,
+    load_inventory_hosts,
+    load_routers,
+    load_switches,
+)
 from netlab.models import InterfaceSpec, RouterSpec, SwitchPortSpec, SwitchSpec, VlanSpec
 from netlab.routeros_deploy import (
     MANAGED_COMMENT,
@@ -48,7 +53,7 @@ class _FakeApi:
 
 
 def test_load_routers_platforms_and_inventory_hosts(tmp_path: Path) -> None:
-    routers = load_routers()
+    routers = load_routers(DEFAULT_INVENTORY_DIR)
     assert routers["r1"].platform == "frr"
     assert routers["r3"].platform == "routeros"
     assert [i.name for i in routers["r3"].interfaces] == ["ether2", "ether3"]
@@ -174,14 +179,14 @@ def test_routeros_driver_parses_neighbors_routes_and_interfaces(monkeypatch) -> 
 
 
 def test_load_switches_and_router_subinterfaces() -> None:
-    routers = load_routers()
+    routers = load_routers(DEFAULT_INVENTORY_DIR)
     assert "sw1" not in routers
     eth3 = next(i for i in routers["r1"].interfaces if i.name == "eth3")
     assert eth3.trunk_vlans == (10, 20, 30)
     assert [s.vlan_id for s in eth3.subinterfaces] == [10, 20, 30]
     assert eth3.subinterfaces[2].isolated is True
 
-    switches = load_switches()
+    switches = load_switches(DEFAULT_INVENTORY_DIR)
     assert "sw1" in switches
     sw1 = switches["sw1"]
     assert sw1.platform == "routeros"
