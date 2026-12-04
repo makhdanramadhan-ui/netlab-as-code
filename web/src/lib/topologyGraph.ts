@@ -7,16 +7,16 @@ export interface NodePosition {
 }
 
 const SQUARE_LAYOUT: Record<string, NodePosition> = {
-  h1: { x: 50, y: 70 },
-  h3: { x: 50, y: 155 },
-  h4: { x: 50, y: 245 },
-  h5: { x: 50, y: 330 },
-  sw1: { x: 185, y: 200 },
-  r1: { x: 340, y: 200 },
-  r2: { x: 520, y: 95 },
-  r3: { x: 520, y: 305 },
-  r4: { x: 700, y: 200 },
-  h2: { x: 850, y: 200 },
+  h1: { x: 20, y: 40 },
+  h3: { x: 20, y: 145 },
+  h4: { x: 20, y: 255 },
+  h5: { x: 20, y: 360 },
+  sw1: { x: 230, y: 200 },
+  r1: { x: 430, y: 200 },
+  r2: { x: 610, y: 95 },
+  r3: { x: 610, y: 305 },
+  r4: { x: 790, y: 200 },
+  h2: { x: 940, y: 200 },
 };
 
 const LINK_COST_LABELS: Record<string, string> = {
@@ -81,8 +81,13 @@ export function formatLinkLabel(
   }
   const aVlan = nodeMap?.get(a.node)?.port_vlans?.[a.interface];
   const bVlan = nodeMap?.get(b.node)?.port_vlans?.[b.interface];
-  const vlanTag = aVlan || bVlan;
-  return vlanTag ? `${base} (${vlanTag})` : base;
+  if (aVlan) {
+    return `${a.interface} (${aVlan})`;
+  }
+  if (bVlan) {
+    return `${b.interface} (${bVlan})`;
+  }
+  return base;
 }
 
 export interface GraphNodeData {

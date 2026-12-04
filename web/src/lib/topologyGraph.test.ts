@@ -101,6 +101,6 @@ describe("topologyGraph", () => {
     expect(sw?.data.role).toBe("switch");
     expect(sw?.data.label).toBe("sw1 (RouterOS)\nSwitch");
     const edge = els.find((el) => el.group === "edges" && el.data.id === "sw1-ether3--h1-eth1");
-    expect(edge?.data.label).toBe("ether3 - eth1 (VLAN 10)");
+    expect(edge?.data.label).toBe("ether3 (VLAN 10)");
   });
 });

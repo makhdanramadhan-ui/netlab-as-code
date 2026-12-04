@@ -67,7 +67,7 @@ export function TopologyGraph({
             "font-size": 12,
             "font-weight": 600,
             color: "#f8fafc",
-            width: 68,
+            width: 98,
             height: 46,
             shape: "round-rectangle",
             "border-width": 2,
@@ -85,6 +85,8 @@ export function TopologyGraph({
           style: {
             "background-color": "#0f766e",
             "border-color": "#2dd4bf",
+            width: 112,
+            height: 48,
           },
         },
         {
@@ -93,7 +95,7 @@ export function TopologyGraph({
             "background-color": "#334155",
             "border-color": "#94a3b8",
             width: 58,
-            height: 40,
+            height: 38,
           },
         },
         {
@@ -110,8 +112,9 @@ export function TopologyGraph({
             "curve-style": "bezier",
             label: "data(label)",
             "font-size": 10,
-            "text-rotation": "autorotate",
-            "text-margin-y": -10,
+            "text-wrap": "wrap",
+            "text-rotation": "none",
+            "text-margin-y": 0,
             color: theme === "dark" ? "#cbd5e1" : "#1e293b",
             "text-background-color": theme === "dark" ? "#0b1017" : "#f4f7fb",
             "text-background-opacity": 0.9,
