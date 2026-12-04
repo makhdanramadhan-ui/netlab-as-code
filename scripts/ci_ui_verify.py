@@ -205,7 +205,7 @@ def main() -> int:
             chaos_page = chaos_context.new_page()
             _attach_error_listeners(chaos_page, errors)
             chaos_page.goto(f"{BASE_URL}/chaos", wait_until="networkidle")
-            chaos_page.get_by_text("Lab: running", exact=True).wait_for(timeout=15000)
+            chaos_page.get_by_label("Lab: running").wait_for(timeout=15000)
             chaos_page.get_by_text("Stream: connected", exact=True).wait_for(timeout=15000)
             link_chip = chaos_page.locator("button", has_text="r1-eth1--r2-eth1")
             link_chip.wait_for(timeout=15000)
