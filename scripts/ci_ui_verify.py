@@ -112,7 +112,10 @@ def main() -> int:
             page.get_by_role("link", name="Tests", exact=True).click()
             page.get_by_role("heading", name="Tests", exact=True).wait_for(timeout=10000)
             page.get_by_role("button", name="Run tests", exact=True).click()
-            page.get_by_text("5/5 passed").first.wait_for(timeout=120000)
+            page.get_by_role("button", name="Running tests...", exact=True).wait_for(timeout=10000)
+            page.get_by_role("button", name="Run tests", exact=True).wait_for(timeout=120000)
+            page.get_by_text("succeeded", exact=True).first.wait_for(timeout=10000)
+            page.get_by_text("5/5 passed").first.wait_for(timeout=15000)
             page.screenshot(path=str(ARTIFACTS_DIR / "tests-1440x900.png"), full_page=True)
 
             page.get_by_role("link", name="Control", exact=True).click()
