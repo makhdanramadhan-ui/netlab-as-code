@@ -89,14 +89,16 @@ def main() -> int:
             _attach_error_listeners(page, errors)
 
             page.goto(f"{BASE_URL}/", wait_until="networkidle")
-            page.locator('[data-testid="topology-graph"][data-node-count="10"]').wait_for(
+            page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
                 timeout=20000
             )
             page.get_by_text("Full/-").first.wait_for(timeout=45000)
+            page.get_by_text("Wireless Access Points").first.wait_for(timeout=10000)
+            page.get_by_text("Corp-Users (VLAN 10)").first.wait_for(timeout=10000)
             page.screenshot(path=str(ARTIFACTS_DIR / "topology-1440x900.png"), full_page=True)
 
             page.set_viewport_size({"width": 390, "height": 844})
-            page.locator('[data-testid="topology-graph"][data-node-count="10"]').wait_for(
+            page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
                 timeout=10000
             )
             page.screenshot(path=str(ARTIFACTS_DIR / "topology-390x844.png"), full_page=True)
@@ -116,7 +118,7 @@ def main() -> int:
             page.get_by_role("button", name="Running tests...", exact=True).wait_for(timeout=10000)
             page.get_by_role("button", name="Run tests", exact=True).wait_for(timeout=120000)
             page.get_by_text("succeeded", exact=True).first.wait_for(timeout=10000)
-            page.get_by_text("15/15 passed").first.wait_for(timeout=15000)
+            page.get_by_text("19/20 passed").first.wait_for(timeout=15000)
             page.screenshot(path=str(ARTIFACTS_DIR / "tests-1440x900.png"), full_page=True)
 
             page.get_by_role("link", name="Policy", exact=True).click()

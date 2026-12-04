@@ -13,6 +13,9 @@ from netlab.dashboard.db import DashboardDB
 from netlab.dashboard.errors import ApiError
 from netlab.dashboard.jobs import utc_now_iso
 from netlab.dashboard.schemas import (
+    ApRadioOut,
+    ApSsidOut,
+    ApWirelessResponse,
     ChaosRunSummary,
     ConvergenceRequest,
     ConvergenceResponse,
@@ -61,6 +64,7 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
     topo_links = gateway.list_topology_links()
     routers = gateway.load_routers()
     switches = gateway.load_switches()
+    aps = gateway.load_aps()
     router_names = set(routers.keys())
     device_names = router_names | set(switches.keys())
 
@@ -72,6 +76,7 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
     for node, runtime in zip(topo_nodes, runtimes, strict=True):
         node_states[node.name] = runtime.state
         port_vlans: dict[str, str] = {}
+        ssids: list[ApSsidOut] = []
         if node.name in switches:
             for port in switches[node.name].ports:
                 if port.mode == "access" and port.access_vlan is not None:
@@ -84,9 +89,30 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
                 if iface.trunk_vlans:
                     vids = ",".join(str(v) for v in iface.trunk_vlans)
                     port_vlans[iface.name] = f"Trunk {vids}"
+        elif node.name in aps:
+            ap_spec = aps[node.name]
+            vids = ",".join(str(v.id) for v in ap_spec.vlans)
+            if vids:
+                port_vlans[ap_spec.uplink] = f"Trunk {vids}"
+            ssids = [
+                ApSsidOut(
+                    name=s.name,
+                    vlan_id=s.vlan_id,
+                    security=s.security,
+                    radios=list(s.radios),
+                    guest_isolation=s.guest_isolation,
+                )
+                for s in ap_spec.ssids
+            ]
 
-        role: Literal["router", "switch", "host"] = (
-            "router" if node.name in router_names else "switch" if node.name in switches else "host"
+        role: Literal["router", "switch", "ap", "host"] = (
+            "router"
+            if node.name in router_names
+            else "switch"
+            if node.name in switches
+            else "ap"
+            if node.name in aps
+            else "host"
         )
         nodes.append(
             NodeStatus(
@@ -98,6 +124,7 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
                 platform=node.platform,
                 role=role,
                 port_vlans=port_vlans,
+                ssids=ssids,
             )
         )
 
@@ -393,6 +420,48 @@ def get_switch_mac_table(gateway: LabGateway, name: str) -> SwitchMacTableRespon
                 local=e.local,
             )
             for e in entries
+        ],
+    )
+
+
+def get_ap_wireless(gateway: LabGateway, name: str) -> ApWirelessResponse:
+    aps = gateway.load_aps()
+    if name not in aps:
+        raise ApiError(
+            404,
+            "ap_not_found",
+            f"Unknown access point '{name}'",
+            details={"known_aps": sorted(aps.keys())},
+        )
+    spec = aps[name]
+    return ApWirelessResponse(
+        ap=spec.name,
+        platform=spec.platform,
+        country=spec.country,
+        uplink=spec.uplink,
+        radio_emulation_supported=False,
+        limitation_note=(
+            "Radio cannot be emulated in containers. Lab verifies configuration rendering "
+            "and wired-side VLAN bridging only; over-the-air association requires real hardware."
+        ),
+        radios=[
+            ApRadioOut(
+                name=r.name,
+                band=r.band,
+                channel=r.channel,
+                htmode=r.htmode,
+            )
+            for r in spec.radios
+        ],
+        ssids=[
+            ApSsidOut(
+                name=s.name,
+                vlan_id=s.vlan_id,
+                security=s.security,
+                radios=list(s.radios),
+                guest_isolation=s.guest_isolation,
+            )
+            for s in spec.ssids
         ],
     )
 

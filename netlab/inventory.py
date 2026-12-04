@@ -5,9 +5,13 @@ from pathlib import Path
 import yaml
 
 from netlab.models import (
+    ApSpec,
+    ApVlanSpec,
     ExpectedAdjacency,
     InterfaceSpec,
+    RadioSpec,
     RouterSpec,
+    SsidSpec,
     SubinterfaceSpec,
     SwitchPortSpec,
     SwitchSpec,
@@ -15,8 +19,8 @@ from netlab.models import (
 )
 
 DEFAULT_INVENTORY_DIR = Path(__file__).resolve().parent.parent / "inventory" / "host_vars"
-VALID_PLATFORMS = {"frr", "routeros"}
-VALID_ROLES = {"router", "switch"}
+VALID_PLATFORMS = {"frr", "routeros", "openwrt"}
+VALID_ROLES = {"router", "switch", "ap"}
 VALID_PORT_MODES = {"access", "trunk"}
 
 
@@ -115,6 +119,63 @@ def load_switches(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, Swit
             role=role,
         )
     return switches
+
+
+def load_aps(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, ApSpec]:
+    aps: dict[str, ApSpec] = {}
+    for path in sorted(host_vars_dir.glob("*.yml")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        role = str(data.get("role", "router"))
+        if role not in VALID_ROLES:
+            raise ValueError(f"Unsupported role '{role}' in {path}")
+        if role != "ap":
+            continue
+        platform = str(data.get("platform", "openwrt"))
+        if platform not in VALID_PLATFORMS:
+            raise ValueError(f"Unsupported platform '{platform}' in {path}")
+        radios = tuple(
+            RadioSpec(
+                name=str(r["name"]),
+                band=str(r["band"]),
+                channel=int(r["channel"]),
+                htmode=str(r.get("htmode", "HT20")),
+            )
+            for r in data.get("radios", [])
+        )
+        vlans = tuple(
+            ApVlanSpec(
+                id=int(v["id"]),
+                name=str(v["name"]),
+                bridge=str(v.get("bridge", f"br-vlan{int(v['id'])}")),
+                address=str(v["address"]) if v.get("address") else None,
+            )
+            for v in data.get("vlans", [])
+        )
+        ssids = tuple(
+            SsidSpec(
+                name=str(s["name"]),
+                vlan_id=int(s["vlan_id"]),
+                security=str(s.get("security", "wpa2-psk")),
+                passphrase_env=str(s["passphrase_env"]),
+                radios=tuple(str(rn) for rn in s.get("radios", [])),
+                guest_isolation=bool(s.get("guest_isolation", False)),
+                hidden=bool(s.get("hidden", False)),
+            )
+            for s in data.get("ssids", [])
+        )
+        mgmt_vlan = data.get("management_vlan")
+        aps[path.stem] = ApSpec(
+            name=path.stem,
+            platform=platform,
+            uplink=str(data.get("uplink", "eth1")),
+            country=str(data.get("country", "US")),
+            radios=radios,
+            vlans=vlans,
+            ssids=ssids,
+            management_vlan=int(mgmt_vlan) if mgmt_vlan is not None else None,
+            role=role,
+        )
+    return aps
 
 
 def load_inventory_hosts(inventory_path: Path) -> dict[str, InventoryHost]:

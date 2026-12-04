@@ -7,8 +7,9 @@ from typing import Protocol
 import yaml
 
 from netlab.docker import CONTAINER_PREFIX, container_name
-from netlab.inventory import DEFAULT_INVENTORY_DIR, load_routers, load_switches
+from netlab.inventory import DEFAULT_INVENTORY_DIR, load_aps, load_routers, load_switches
 from netlab.models import (
+    ApSpec,
     InterfaceState,
     MacEntry,
     OspfNeighbor,
@@ -65,6 +66,8 @@ class LabGateway(Protocol):
     def load_routers(self) -> dict[str, RouterSpec]: ...
 
     def load_switches(self) -> dict[str, SwitchSpec]: ...
+
+    def load_aps(self) -> dict[str, ApSpec]: ...
 
     def get_container_runtime(self, node: str) -> ContainerRuntime: ...
 
@@ -137,6 +140,7 @@ class LiveLabGateway:
         nodes, _ = parse_topology(self._topology_path)
         routers = self.load_routers()
         switches = self.load_switches()
+        aps = self.load_aps()
         result: list[TopologyNode] = []
         for node in nodes:
             if node.name in routers:
@@ -145,6 +149,9 @@ class LiveLabGateway:
             elif node.name in switches:
                 platform = switches[node.name].platform
                 role = "switch"
+            elif node.name in aps:
+                platform = aps[node.name].platform
+                role = "ap"
             else:
                 platform = "host"
                 role = "host"
@@ -168,6 +175,9 @@ class LiveLabGateway:
 
     def load_switches(self) -> dict[str, SwitchSpec]:
         return load_switches(self._inventory_dir)
+
+    def load_aps(self) -> dict[str, ApSpec]:
+        return load_aps(self._inventory_dir)
 
     def get_container_runtime(self, node: str) -> ContainerRuntime:
         try:

@@ -1,4 +1,5 @@
 import type {
+  ApWirelessResponse,
   ChaosRunsListResponse,
   ConvergenceRequest,
   ConvergenceResponse,
@@ -115,6 +116,8 @@ export const api = {
     requestJson<SwitchVlansResponse>(`/api/switches/${encodeURIComponent(name)}/vlans`),
   getSwitchMacTable: (name: string) =>
     requestJson<SwitchMacTableResponse>(`/api/switches/${encodeURIComponent(name)}/mac-table`),
+  getApWireless: (name: string) =>
+    requestJson<ApWirelessResponse>(`/api/aps/${encodeURIComponent(name)}/wireless`),
   setLinkDown: (linkId: string) =>
     requestJson<LinkActionResponse>(`/api/links/${encodeURIComponent(linkId)}/down`, {
       method: "POST",

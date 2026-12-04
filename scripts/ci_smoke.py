@@ -48,9 +48,17 @@ def main() -> int:
             lab_resp.raise_for_status()
             lab = lab_resp.json()
             assert lab["running"] is True, f"Expected lab running=True, got {lab}"
-            assert len(lab["nodes"]) == 10, f"Expected 10 nodes, got {len(lab['nodes'])}"
-            assert len(lab["links"]) == 10, f"Expected 10 links, got {len(lab['links'])}"
+            assert len(lab["nodes"]) == 11, f"Expected 11 nodes, got {len(lab['nodes'])}"
+            assert len(lab["links"]) == 11, f"Expected 11 links, got {len(lab['links'])}"
             _print_section("GET /api/lab", lab)
+
+            ap_resp = client.get("/api/aps/ap1/wireless")
+            ap_resp.raise_for_status()
+            ap_data = ap_resp.json()
+            assert ap_data["ap"] == "ap1"
+            assert ap_data["radio_emulation_supported"] is False
+            assert [s["name"] for s in ap_data["ssids"]] == ["Corp-Users", "Corp-Guest"]
+            _print_section("GET /api/aps/ap1/wireless", ap_data)
 
             sw_vlans_resp = client.get("/api/switches/sw1/vlans")
             sw_vlans_resp.raise_for_status()

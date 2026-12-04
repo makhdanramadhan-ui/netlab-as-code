@@ -111,3 +111,43 @@ class MacEntry:
     interface: str
     dynamic: bool
     local: bool
+
+
+@dataclass(frozen=True)
+class RadioSpec:
+    name: str
+    band: str
+    channel: int
+    htmode: str = "HT20"
+
+
+@dataclass(frozen=True)
+class ApVlanSpec:
+    id: int
+    name: str
+    bridge: str
+    address: str | None = None
+
+
+@dataclass(frozen=True)
+class SsidSpec:
+    name: str
+    vlan_id: int
+    security: str
+    passphrase_env: str
+    radios: tuple[str, ...] = ()
+    guest_isolation: bool = False
+    hidden: bool = False
+
+
+@dataclass(frozen=True)
+class ApSpec:
+    name: str
+    platform: str
+    uplink: str
+    country: str
+    radios: tuple[RadioSpec, ...]
+    vlans: tuple[ApVlanSpec, ...]
+    ssids: tuple[SsidSpec, ...]
+    management_vlan: int | None = None
+    role: str = "ap"

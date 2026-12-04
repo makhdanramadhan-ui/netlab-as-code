@@ -168,7 +168,9 @@
         dest: "{{ ros_conf }}"
         mode: "0644"
       delegate_to: localhost
-      when: (platform | default('frr')) == 'routeros'
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
 
     - name: Resolve RouterOS container management IP
       ansible.builtin.command:
@@ -179,12 +181,15 @@
       delegate_to: localhost
       when:
         - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
         - (ansible_connection | default('local')) == 'local'
 
     - name: Set RouterOS target host
       ansible.builtin.set_fact:
         ros_target_host: "{{ (ros_inspect.stdout | trim) if (ros_inspect.stdout is defined) else ansible_host }}"
-      when: (platform | default('frr')) == 'routeros'
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
 
     - name: Wait for RouterOS API port to become reachable
       ansible.builtin.wait_for:
@@ -192,7 +197,9 @@
         port: "{{ routeros_api_port | default(8728) | int }}"
         timeout: 180
       delegate_to: localhost
-      when: (platform | default('frr')) == 'routeros'
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
 
     - name: Export RouterOS configuration backup
       community.routeros.command:
@@ -202,6 +209,7 @@
       changed_when: false
       when:
         - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
         - (ansible_connection | default('')) == 'ansible.netcommon.network_cli'
 
     - name: Save RouterOS backup file
@@ -213,6 +221,7 @@
       changed_when: false
       when:
         - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
         - (ansible_connection | default('')) == 'ansible.netcommon.network_cli'
 
     - name: Print RouterOS restore command
@@ -223,6 +232,7 @@
           --router {{ inventory_hostname }} --host {{ ros_target_host }} --backup {{ backup_file }}
       when:
         - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
         - (ansible_connection | default('')) == 'ansible.netcommon.network_cli'
 
     - name: Apply RouterOS configuration via API
@@ -237,4 +247,19 @@
       register: ros_apply
       delegate_to: localhost
       changed_when: "'changed' in ros_apply.stdout and 'unchanged' not in ros_apply.stdout"
-      when: (platform | default('frr')) == 'routeros'
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
+
+    - name: Apply wireless AP configuration
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.wireless apply
+          --ap {{ inventory_hostname }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      register: ap_apply
+      delegate_to: localhost
+      changed_when: "'changed' in ap_apply.stdout and 'unchanged' not in ap_apply.stdout"
+      when: (role | default('router')) == 'ap'

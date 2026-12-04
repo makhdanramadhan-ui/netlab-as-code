@@ -88,7 +88,9 @@
         dest: "{{ ros_conf }}"
         mode: "0644"
       delegate_to: localhost
-      when: (platform | default('frr')) == 'routeros'
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
 
     - name: Resolve RouterOS container management IP
       ansible.builtin.command:
@@ -99,12 +101,15 @@
       delegate_to: localhost
       when:
         - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
         - (ansible_connection | default('local')) == 'local'
 
     - name: Set RouterOS target host
       ansible.builtin.set_fact:
         ros_target_host: "{{ (ros_inspect.stdout | trim) if (ros_inspect.stdout is defined) else ansible_host }}"
-      when: (platform | default('frr')) == 'routeros'
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
 
     - name: Plan RouterOS configuration diff
       ansible.builtin.command:
@@ -118,9 +123,44 @@
       register: ros_plan
       delegate_to: localhost
       changed_when: false
-      when: (platform | default('frr')) == 'routeros'
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
 
     - name: Show RouterOS plan diff
       ansible.builtin.debug:
         var: ros_plan.stdout_lines
-      when: (platform | default('frr')) == 'routeros'
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - (role | default('router')) != 'ap'
+
+    - name: Render redacted wireless artifacts locally
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.wireless render
+          --ap {{ inventory_hostname }}
+          --out-dir {{ build_dir }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      delegate_to: localhost
+      changed_when: false
+      when: (role | default('router')) == 'ap'
+
+    - name: Plan wireless AP configuration diff
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.wireless plan
+          --ap {{ inventory_hostname }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      register: ap_plan
+      delegate_to: localhost
+      changed_when: false
+      when: (role | default('router')) == 'ap'
+
+    - name: Show wireless AP plan diff
+      ansible.builtin.debug:
+        var: ap_plan.stdout_lines
+      when: (role | default('router')) == 'ap'

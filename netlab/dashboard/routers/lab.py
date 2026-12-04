@@ -4,6 +4,7 @@ from fastapi import APIRouter, status
 
 from netlab.dashboard.deps import GatewayDep, JobsDep, StateNotifierDep
 from netlab.dashboard.schemas import (
+    ApWirelessResponse,
     ErrorResponse,
     JobAcceptedResponse,
     LabStatusResponse,
@@ -16,6 +17,7 @@ from netlab.dashboard.schemas import (
 )
 from netlab.dashboard.services import (
     build_lab_status,
+    get_ap_wireless,
     get_router_interfaces,
     get_router_neighbors,
     get_router_routes,
@@ -108,6 +110,15 @@ def read_switch_vlans(name: str, gateway: GatewayDep) -> SwitchVlansResponse:
 )
 def read_switch_mac_table(name: str, gateway: GatewayDep) -> SwitchMacTableResponse:
     return get_switch_mac_table(gateway, name)
+
+
+@router.get(
+    "/aps/{name}/wireless",
+    response_model=ApWirelessResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+def read_ap_wireless(name: str, gateway: GatewayDep) -> ApWirelessResponse:
+    return get_ap_wireless(gateway, name)
 
 
 @router.post(

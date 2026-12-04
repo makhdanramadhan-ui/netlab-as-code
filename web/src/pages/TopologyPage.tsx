@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, formatFriendlyApiError } from "../api/client";
 import type {
+  ApWirelessResponse,
   RouterInterfacesResponse,
   RouterNeighborsResponse,
   StateSnapshotEvent,
@@ -10,6 +11,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { TopologyGraph, type TopologySelection } from "../components/TopologyGraph";
 import {
   formatPlatformLabel,
+  isApNode,
   isRouterNode,
   isRouterToRouterLink,
   isSwitchNode,
@@ -28,6 +30,7 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
   const [routerIfaces, setRouterIfaces] = useState<RouterInterfacesResponse | null>(null);
   const [routerNeighbors, setRouterNeighbors] = useState<RouterNeighborsResponse | null>(null);
   const [switchVlans, setSwitchVlans] = useState<SwitchVlansResponse | null>(null);
+  const [apWireless, setApWireless] = useState<ApWirelessResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [linkActionBusy, setLinkActionBusy] = useState(false);
@@ -74,30 +77,54 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
     }
   }, []);
 
+  const loadApDetails = useCallback(async (apName: string) => {
+    setDetailLoading(true);
+    setDetailError(null);
+    try {
+      const res = await api.getApWireless(apName);
+      setApWireless(res);
+    } catch (err) {
+      setDetailError(formatFriendlyApiError(err));
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!selectedNode) {
       setRouterIfaces(null);
       setRouterNeighbors(null);
       setSwitchVlans(null);
+      setApWireless(null);
       setDetailError(null);
       return;
     }
     if (isRouterNode(selectedNode.name, selectedNode.role)) {
       setSwitchVlans(null);
+      setApWireless(null);
       void loadRouterDetails(selectedNode.name, selectedNode.state === "running");
       return;
     }
     if (isSwitchNode(selectedNode.name, selectedNode.role)) {
       setRouterIfaces(null);
       setRouterNeighbors(null);
+      setApWireless(null);
       void loadSwitchDetails(selectedNode.name);
+      return;
+    }
+    if (isApNode(selectedNode.name, selectedNode.role)) {
+      setRouterIfaces(null);
+      setRouterNeighbors(null);
+      setSwitchVlans(null);
+      void loadApDetails(selectedNode.name);
       return;
     }
     setRouterIfaces(null);
     setRouterNeighbors(null);
     setSwitchVlans(null);
+    setApWireless(null);
     setDetailError(null);
-  }, [selectedNode, snapshot?.links, loadRouterDetails, loadSwitchDetails]);
+  }, [selectedNode, snapshot?.links, loadRouterDetails, loadSwitchDetails, loadApDetails]);
 
   const handleLinkToggle = async (linkId: string, up: boolean) => {
     setLinkActionBusy(true);
@@ -577,6 +604,83 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
                     </>
                   ) : null}
                 </>
+              ) : isApNode(selectedNode.name, selectedNode.role) ? (
+                <>
+                  {detailError ? (
+                    <div className="banner banner-error" role="alert">
+                      {detailError}
+                    </div>
+                  ) : null}
+                  {detailLoading && !apWireless ? (
+                    <p className="empty-state">Loading wireless configuration...</p>
+                  ) : null}
+                  {apWireless ? (
+                    <>
+                      <div className="banner banner-warning" role="status">
+                        {apWireless.limitation_note}
+                      </div>
+                      <div>
+                        <h3 className="panel-title" style={{ marginBottom: 8 }}>
+                          SSIDs ({apWireless.ap}, {apWireless.country})
+                        </h3>
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>SSID</th>
+                                <th>VLAN</th>
+                                <th>Security</th>
+                                <th>Isolation</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {apWireless.ssids.map((ssid) => (
+                                <tr key={ssid.name}>
+                                  <td className="mono">{ssid.name}</td>
+                                  <td className="mono">VLAN {ssid.vlan_id}</td>
+                                  <td className="mono">{ssid.security}</td>
+                                  <td>
+                                    <StatusBadge
+                                      label={ssid.guest_isolation ? "isolated" : "standard"}
+                                      tone={ssid.guest_isolation ? "warning" : "neutral"}
+                                    />
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                      <div>
+                        <h3 className="panel-title" style={{ marginBottom: 8 }}>
+                          Radios (uplink {apWireless.uplink})
+                        </h3>
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Radio</th>
+                                <th>Band</th>
+                                <th>Channel</th>
+                                <th>Width</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {apWireless.radios.map((radio) => (
+                                <tr key={radio.name}>
+                                  <td className="mono">{radio.name}</td>
+                                  <td className="mono">{radio.band}</td>
+                                  <td className="mono">{radio.channel}</td>
+                                  <td className="mono">{radio.htmode}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                </>
               ) : (
                 <div className="banner banner-info">
                   Host container <span className="mono">{selectedNode.name}</span> ({selectedNode.image}).
@@ -645,6 +749,58 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
           ) : null}
         </aside>
       </div>
+
+      {snapshot?.nodes.some((n) => isApNode(n.name, n.role)) ? (
+        <section className="panel" style={{ marginTop: 14 }} aria-label="Wireless access points">
+          <div className="panel-header">
+            <h2 className="panel-title">Wireless Access Points</h2>
+            <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              Config and wired VLAN bridging verified in lab; radio requires physical hardware
+            </span>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>AP</th>
+                  <th>Platform</th>
+                  <th>State</th>
+                  <th>SSIDs and VLANs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {snapshot.nodes
+                  .filter((n) => isApNode(n.name, n.role))
+                  .map((apNode) => (
+                    <tr key={apNode.name}>
+                      <td className="mono">{apNode.name}</td>
+                      <td>
+                        <StatusBadge
+                          label={formatPlatformLabel(apNode.platform)}
+                          tone="neutral"
+                        />
+                      </td>
+                      <td>
+                        <StatusBadge
+                          label={apNode.state}
+                          tone={apNode.state === "running" ? "success" : "danger"}
+                        />
+                      </td>
+                      <td className="mono">
+                        {(apNode.ssids ?? [])
+                          .map(
+                            (s) =>
+                              `${s.name} (VLAN ${s.vlan_id}${s.guest_isolation ? ", isolated" : ""})`,
+                          )
+                          .join(" | ") || "-"}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

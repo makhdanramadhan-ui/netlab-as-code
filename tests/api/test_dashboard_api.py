@@ -10,13 +10,17 @@ from fastapi.testclient import TestClient
 from netlab.dashboard.app import create_app
 from netlab.dashboard.topology import ContainerRuntime, TopologyLink, TopologyNode
 from netlab.models import (
+    ApSpec,
+    ApVlanSpec,
     InterfaceSpec,
     InterfaceState,
     MacEntry,
     NextHop,
     OspfNeighbor,
+    RadioSpec,
     RouteEntry,
     RouterSpec,
+    SsidSpec,
     SwitchPortSpec,
     SwitchSpec,
     VlanEntry,
@@ -115,6 +119,33 @@ class FakeLabGateway:
                     SwitchPortSpec("ether2", "trunk", allowed_vlans=(10, 20)),
                     SwitchPortSpec("ether3", "access", access_vlan=10),
                 ),
+            )
+        }
+
+    def load_aps(self) -> dict[str, ApSpec]:
+        return {
+            "ap1": ApSpec(
+                name="ap1",
+                platform="openwrt",
+                uplink="eth1",
+                country="US",
+                radios=(RadioSpec("radio0", "2g", 6, "HT20"),),
+                vlans=(
+                    ApVlanSpec(10, "users", "br-vlan10", "10.1.1.2/24"),
+                    ApVlanSpec(30, "guest", "br-vlan30", "10.1.30.2/24"),
+                ),
+                ssids=(
+                    SsidSpec("Corp-Users", 10, "wpa3-psk", "NETLAB_WIFI_CORP_PSK", ("radio0",)),
+                    SsidSpec(
+                        "Corp-Guest",
+                        30,
+                        "wpa2-psk",
+                        "NETLAB_WIFI_GUEST_PSK",
+                        ("radio0",),
+                        guest_isolation=True,
+                    ),
+                ),
+                management_vlan=10,
             )
         }
 
@@ -635,3 +666,21 @@ def test_policy_endpoint(tmp_path: Path) -> None:
         assert "allow-users-to-servers-http" in rule_ids
         assert "deny-users-to-servers-ssh" in rule_ids
         assert all(r["test_outcome"] == "not_run" for r in data["rules"])
+
+
+def test_ap_wireless_endpoint(tmp_path: Path) -> None:
+    app = create_app(gateway=FakeLabGateway(), db_path=tmp_path / "dash.db")
+    with TestClient(app) as client:
+        res = client.get("/api/aps/ap1/wireless")
+        assert res.status_code == 200
+        data = res.json()
+        assert data["ap"] == "ap1"
+        assert data["platform"] == "openwrt"
+        assert data["radio_emulation_supported"] is False
+        assert "real hardware" in data["limitation_note"].lower()
+        assert [s["name"] for s in data["ssids"]] == ["Corp-Users", "Corp-Guest"]
+        assert [s["vlan_id"] for s in data["ssids"]] == [10, 30]
+        assert data["ssids"][1]["guest_isolation"] is True
+
+        missing = client.get("/api/aps/unknown/wireless")
+        assert missing.status_code == 404

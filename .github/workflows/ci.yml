@@ -34,6 +34,8 @@ jobs:
     env:
       ROUTEROS_USER: admin
       ROUTEROS_PASSWORD: admin
+      NETLAB_WIFI_CORP_PSK: lab-only-corp-passphrase
+      NETLAB_WIFI_GUEST_PSK: lab-only-guest-passphrase
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -97,7 +99,13 @@ jobs:
         run: make up
 
       - name: Apply router configurations
-        run: make deploy
+        run: |
+          set -o pipefail
+          make deploy | tee /tmp/deploy1.out
+          if grep -Fq "$NETLAB_WIFI_CORP_PSK" /tmp/deploy1.out || grep -Fq "$NETLAB_WIFI_GUEST_PSK" /tmp/deploy1.out; then
+            echo "Wireless secret leaked in deploy output"
+            exit 1
+          fi
 
       - name: Verify idempotent second deploy
         run: |
@@ -105,6 +113,19 @@ jobs:
           make deploy | tee /tmp/deploy2.out
           if grep -Eq "changed=[1-9]" /tmp/deploy2.out; then
             echo "Second deploy reported changes"
+            exit 1
+          fi
+
+      - name: Verify wireless plan and artifact secret redaction
+        run: |
+          set -o pipefail
+          make plan | tee /tmp/plan.out
+          if grep -Fq "$NETLAB_WIFI_CORP_PSK" /tmp/plan.out || grep -Fq "$NETLAB_WIFI_GUEST_PSK" /tmp/plan.out; then
+            echo "Wireless secret leaked in plan output"
+            exit 1
+          fi
+          if grep -RqsF "$NETLAB_WIFI_CORP_PSK" .build/ || grep -RqsF "$NETLAB_WIFI_GUEST_PSK" .build/; then
+            echo "Wireless secret leaked in .build artifacts"
             exit 1
           fi
 
@@ -164,6 +185,8 @@ jobs:
     env:
       ROUTEROS_USER: admin
       ROUTEROS_PASSWORD: admin
+      NETLAB_WIFI_CORP_PSK: lab-only-corp-passphrase
+      NETLAB_WIFI_GUEST_PSK: lab-only-guest-passphrase
       ANSIBLE_HOST_KEY_CHECKING: "False"
     steps:
       - name: Checkout repository

@@ -12,6 +12,7 @@ const SQUARE_LAYOUT: Record<string, NodePosition> = {
   h4: { x: 20, y: 255 },
   h5: { x: 20, y: 360 },
   sw1: { x: 230, y: 200 },
+  ap1: { x: 230, y: 365 },
   r1: { x: 430, y: 200 },
   r2: { x: 610, y: 95 },
   r3: { x: 610, y: 305 },
@@ -33,6 +34,9 @@ export function formatPlatformLabel(platform?: string): string {
   if (platform === "frr") {
     return "FRR";
   }
+  if (platform === "openwrt") {
+    return "OpenWrt";
+  }
   if (!platform || platform === "host") {
     return "Host";
   }
@@ -45,6 +49,10 @@ export function isRouterNode(name: string, role?: string): boolean {
 
 export function isSwitchNode(name: string, role?: string): boolean {
   return role ? role === "switch" : name.startsWith("sw");
+}
+
+export function isApNode(name: string, role?: string): boolean {
+  return role ? role === "ap" : name.startsWith("ap");
 }
 
 export function isRouterToRouterLink(link: LinkStatus): boolean {
@@ -93,7 +101,7 @@ export function formatLinkLabel(
 export interface GraphNodeData {
   id: string;
   label: string;
-  role: "router" | "switch" | "host";
+  role: "router" | "switch" | "ap" | "host";
   platform: string;
   state: string;
   managementIp: string;
@@ -125,13 +133,22 @@ export function buildGraphElements(
   }
 
   const nodeElements: ElementDefinition[] = nodes.map((node, index) => {
-    const role: "router" | "switch" | "host" = isSwitchNode(node.name, node.role)
+    const role: "router" | "switch" | "ap" | "host" = isSwitchNode(node.name, node.role)
       ? "switch"
-      : isRouterNode(node.name, node.role)
-        ? "router"
-        : "host";
+      : isApNode(node.name, node.role)
+        ? "ap"
+        : isRouterNode(node.name, node.role)
+          ? "router"
+          : "host";
     const platformLabel = formatPlatformLabel(
-      node.platform ?? (role === "router" ? "frr" : role === "switch" ? "routeros" : "host"),
+      node.platform ??
+        (role === "router"
+          ? "frr"
+          : role === "switch"
+            ? "routeros"
+            : role === "ap"
+              ? "openwrt"
+              : "host"),
     );
     const summary = neighborMap.get(node.name);
     const fullNeighbors = summary?.full_count ?? 0;
@@ -146,6 +163,13 @@ export function buildGraphElements(
           : baseLabel;
     } else if (role === "switch") {
       label = `${node.name} (${platformLabel})\nSwitch`;
+    } else if (role === "ap") {
+      const ssidSummary = (node.ssids ?? [])
+        .map((s) => `${s.name} (V${s.vlan_id})`)
+        .join(", ");
+      label = ssidSummary
+        ? `${node.name} (${platformLabel})\n${ssidSummary}`
+        : `${node.name} (${platformLabel})\nAP`;
     }
 
     const data: GraphNodeData = {

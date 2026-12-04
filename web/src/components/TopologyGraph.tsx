@@ -90,6 +90,15 @@ export function TopologyGraph({
           },
         },
         {
+          selector: 'node[role = "ap"]',
+          style: {
+            "background-color": "#6d28d9",
+            "border-color": "#a78bfa",
+            width: 168,
+            height: 52,
+          },
+        },
+        {
           selector: 'node[role = "host"]',
           style: {
             "background-color": "#334155",

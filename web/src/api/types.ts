@@ -12,6 +12,32 @@ export interface ErrorEnvelope {
   error: ErrorDetail;
 }
 
+export interface ApSsid {
+  name: string;
+  vlan_id: number;
+  security: string;
+  radios: string[];
+  guest_isolation: boolean;
+}
+
+export interface ApRadio {
+  name: string;
+  band: string;
+  channel: number;
+  htmode: string;
+}
+
+export interface ApWirelessResponse {
+  ap: string;
+  platform: string;
+  country: string;
+  uplink: string;
+  radio_emulation_supported: boolean;
+  limitation_note: string;
+  radios: ApRadio[];
+  ssids: ApSsid[];
+}
+
 export interface NodeStatus {
   name: string;
   kind: string;
@@ -19,8 +45,9 @@ export interface NodeStatus {
   state: string;
   management_ip: string | null;
   platform?: string;
-  role?: "router" | "switch" | "host";
+  role?: "router" | "switch" | "ap" | "host";
   port_vlans?: Record<string, string>;
+  ssids?: ApSsid[];
 }
 
 export interface SwitchVlan {

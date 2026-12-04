@@ -16,6 +16,32 @@ class ErrorResponse(BaseModel):
     error: ErrorDetail
 
 
+class ApSsidOut(BaseModel):
+    name: str
+    vlan_id: int
+    security: str
+    radios: list[str] = Field(default_factory=list)
+    guest_isolation: bool = False
+
+
+class ApRadioOut(BaseModel):
+    name: str
+    band: str
+    channel: int
+    htmode: str
+
+
+class ApWirelessResponse(BaseModel):
+    ap: str
+    platform: str
+    country: str
+    uplink: str
+    radio_emulation_supported: bool = False
+    limitation_note: str
+    radios: list[ApRadioOut]
+    ssids: list[ApSsidOut]
+
+
 class NodeStatus(BaseModel):
     name: str
     kind: str
@@ -23,8 +49,9 @@ class NodeStatus(BaseModel):
     state: str
     management_ip: str | None = None
     platform: str = "host"
-    role: Literal["router", "switch", "host"] = "host"
+    role: Literal["router", "switch", "ap", "host"] = "host"
     port_vlans: dict[str, str] = Field(default_factory=dict)
+    ssids: list[ApSsidOut] = Field(default_factory=list)
 
 
 class SwitchVlanOut(BaseModel):

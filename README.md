@@ -17,6 +17,7 @@ graph LR
     h3["h3 VLAN 10 (10.1.1.11/24)"] ---|"eth1 - ether4 (VLAN 10)"| sw1
     h4["h4 VLAN 20 (10.1.20.10/24)"] ---|"eth1 - ether5 (VLAN 20)"| sw1
     h5["h5 VLAN 30 (10.1.30.10/24)"] ---|"eth1 - ether6 (VLAN 30)"| sw1
+    ap1["ap1 OpenWrt AP (Corp-Users V10, Corp-Guest V30)"] ---|"eth1 - ether7 (Trunk 10,20,30)"| sw1
     sw1 ---|"ether2 - eth3 (Trunk 10,20,30)"| r1["r1 FRR (10.255.0.1/32)"]
     r1 ---|"eth1 - eth1 (cost 10)"| r2["r2 FRR (10.255.0.2/32)"]
     r2 ---|"eth2 - eth1 (cost 10)"| r4["r4 FRR (10.255.0.4/32)"]
@@ -51,6 +52,10 @@ graph LR
 | `sw1` | RouterOS | `ether4` | Access VLAN `10` | `h3:eth1` | - | `users` access port |
 | `sw1` | RouterOS | `ether5` | Access VLAN `20` | `h4:eth1` | - | `servers` access port |
 | `sw1` | RouterOS | `ether6` | Access VLAN `30` | `h5:eth1` | - | `isolated` access port |
+| `sw1` | RouterOS | `ether7` | Trunk `10,20,30` | `ap1:eth1` | - | AP uplink trunk |
+| `ap1` | OpenWrt | `eth1.10` / `br-vlan10` | `10.1.1.2/24` | `Corp-Users` (VLAN 10) | - | AP management and user bridge |
+| `ap1` | OpenWrt | `eth1.20` / `br-vlan20` | `10.1.20.2/24` | VLAN 20 | - | AP servers bridge |
+| `ap1` | OpenWrt | `eth1.30` / `br-vlan30` | `10.1.30.2/24` | `Corp-Guest` (VLAN 30, isolated) | - | AP guest bridge |
 | `h1` | Linux | `eth1` | `10.1.1.10/24` | `sw1:ether3` | - | VLAN 10 host (gw `10.1.1.1`) |
 | `h3` | Linux | `eth1` | `10.1.1.11/24` | `sw1:ether4` | - | VLAN 10 host (gw `10.1.1.1`) |
 | `h4` | Linux | `eth1` | `10.1.20.10/24` | `sw1:ether5` | - | VLAN 20 host (gw `10.1.20.1`) |
@@ -106,6 +111,18 @@ Vendor-neutral firewall intent lives in `inventory/firewall.yml`:
 - **Rendered targets**: `netlab.firewall` renders `table inet netlab` (`nftables`) for FRR/Linux routers (`r1`, `r2`, `r4`) and ordered `/ip firewall filter` rules via `netlab.routeros_deploy` for MikroTik RouterOS (`r3`). `make plan` prints per-rule diffs for both targets, and `make apply` backups/rollbacks include `/ip firewall filter`.
 - **Live verification (`tests/test_firewall.py`)**: `h4` in the `servers` VLAN (`10.1.20.10`) listens on `80/tcp` and `22/tcp`. Tests open real TCP/UDP sockets to prove `users` (`h1`, `h3`) reach `h4:80/tcp` with return traffic, `users` to `h4:22/tcp` times out (distinguished from `ConnectionRefusedError` on a closed port), unlisted ports and unsolicited `h4 -> h1` connections time out under default deny, and non-admin hosts are blocked from router management ports.
 - **Lockout protection**: `validate_no_lockout` checks ordered `input` rules before `make apply` or `netlab.routeros_deploy apply` touches a device and refuses any change that would block `admin_hosts` on `management_ports`. CI verifies this with a negative lockout test against RouterOS CHR.
+
+## Wireless (Access Points)
+
+Vendor-neutral wireless intent lives in `inventory/host_vars/ap1.yml` (`role: ap`):
+
+- **Intent schema**: `country`, `radios` (`name`, `band`, `channel`, `htmode`), `vlans` (`id`, `name`, `bridge`, `address`), and `ssids` (`name`, `vlan_id`, `security`, `passphrase_env`, `radios`, `guest_isolation`).
+- **Secrets and redaction**: Passphrases are read at apply time from environment variables (`NETLAB_WIFI_CORP_PSK`, `NETLAB_WIFI_GUEST_PSK`) or Ansible Vault and are never committed. Rendered artifacts under `.build/`, `make plan` output, and deploy logs replace passphrases with `***REDACTED***`.
+- **Platforms**:
+  - **OpenWrt (`uci`)**: `ap1` runs `openwrt/rootfs:x86_64-23.05.5` in containerlab on `sw1:ether7` (trunk `10,20,30`). `netlab.wireless` renders `/etc/config/network` and `/etc/config/wireless`, validates syntax with `uci show`, and bridges `eth1.<vlan>` into `br-vlan<vlan>` idempotently.
+  - **MikroTik RouterOS 7 (`/interface wifi`)**: `netlab.wireless` renders `/interface wifi channel`, `security`, `datapath`, and `configuration` stanzas from the same intent, probes `/interface/wifi/security` on RouterOS, and falls back to schema/lint validation when a CHR image lacks the `wifi` menus.
+- **Radio limitation**: Radio cannot be emulated in containers. In the lab and CI, wireless is verified at the configuration and wired-side level only (rendered UCI and `/interface wifi` config, idempotent apply, guest isolation flags, secret redaction, and wired-side reachability from VLAN hosts to AP bridges). Over-the-air association is verified only on real hardware.
+- **Real-hardware over-the-air check**: `make verify` includes an optional OTA check (`tests/test_wireless.py::test_over_the_air_association`) that runs only when `NETLAB_OTA_CLIENT` and `NETLAB_OTA_SSID` are set against a real AP inventory; CI skips it with an explicit reason.
 
 ## Deploying to real routers
 

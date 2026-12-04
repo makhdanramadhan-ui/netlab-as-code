@@ -1,0 +1,41 @@
+---
+role: ap
+platform: openwrt
+uplink: eth1
+management_vlan: 10
+country: US
+radios:
+  - name: radio0
+    band: 2g
+    channel: 6
+    htmode: HT20
+  - name: radio1
+    band: 5g
+    channel: 36
+    htmode: VHT80
+vlans:
+  - id: 10
+    name: users
+    bridge: br-vlan10
+    address: 10.1.1.2/24
+  - id: 20
+    name: servers
+    bridge: br-vlan20
+    address: 10.1.20.2/24
+  - id: 30
+    name: guest
+    bridge: br-vlan30
+    address: 10.1.30.2/24
+ssids:
+  - name: Corp-Users
+    vlan_id: 10
+    security: wpa3-psk
+    passphrase_env: NETLAB_WIFI_CORP_PSK
+    radios: [radio0, radio1]
+    guest_isolation: false
+  - name: Corp-Guest
+    vlan_id: 30
+    security: wpa2-psk
+    passphrase_env: NETLAB_WIFI_GUEST_PSK
+    radios: [radio0, radio1]
+    guest_isolation: true

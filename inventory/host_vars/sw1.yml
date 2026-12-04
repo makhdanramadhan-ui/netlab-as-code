@@ -27,3 +27,6 @@ interfaces:
   - name: ether6
     mode: access
     access_vlan: 30
+  - name: ether7
+    mode: trunk
+    allowed_vlans: [10, 20, 30]
