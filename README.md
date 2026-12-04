@@ -281,6 +281,32 @@ make down LAB=branch
 - If `positions` is omitted (or partial), the dashboard falls back to a deterministic Cytoscape `cose` layout rather than saving manual drag coordinates back to disk.
 - `make plan` and `make apply` on external device inventories still reference `LAB=<name>` (`sample` by default) for `host_vars` and `firewall.yml`.
 
+## Import from Packet Tracer or Cisco configs
+
+Convert an existing Packet Tracer `.pkt` file or a directory of Cisco IOS `show running-config` files into a runnable `labs/<name>/` directory:
+
+```bash
+make import-pkt FILE=path/to/lab.pkt NAME=my-pkt-lab
+make import-config DIR=path/to/configs NAME=my-cfg-lab
+```
+
+Pass `ROUTER_PLATFORM=routeros` to map routers to MikroTik RouterOS instead of the default FRR (`frr`).
+
+### What maps
+
+- **Devices and platforms**: Cisco routers map to FRR containers by default (`ROUTER_PLATFORM=frr`) or RouterOS VMs (`ROUTER_PLATFORM=routeros`). Cisco switches map to the RouterOS switch role, and Packet Tracer PCs/servers map to `network-multitool` host containers with their configured IPv4 address and default gateway. Cisco IOS devices do not run as Cisco images in the generated lab; they run as FRR or RouterOS.
+- **Interfaces and cabling**: Physical interface names (`GigabitEthernet0/0`, `FastEthernet0/1`, etc.) map deterministically to `eth1`, `eth2`, ... (FRR) or `ether2`, `ether3`, ... (RouterOS). `.pkt` cables map directly to `topology.clab.yml` links; `import-config` infers point-to-point links from matching IPv4 subnets.
+- **Routing and switching**: Hostnames, IPv4 addresses, loopbacks, OSPF (`router-id`, `network ... area ...`, `passive-interface`, `ip ospf cost`, `ip ospf network`), static routes (`ip route`), VLANs, access/trunk switchports, and router-on-a-stick 802.1Q subinterfaces.
+- **ACLs and expectations**: Expressible standard and extended ACL rules map to `labs/<name>/firewall.yml`. A starter `labs/<name>/expectations.yml` is generated with ICMP reachability between routed PC pairs and switch VLAN membership checks.
+
+### Unsupported features and report
+
+Unmapped features (such as EIGRP, BGP, HSRP, NAT, DHCP server pools, port-security, or unrecognized interface/global lines) are never dropped silently. The importer writes `labs/<name>/IMPORT_REPORT.md` listing the device-to-node mapping, the deterministic interface mapping table, any synthesized defaults (`router_id`, `loopback`), and every unsupported line per device, and exits non-zero only on unreadable or invalid input.
+
+### Packet Tracer reader license boundary
+
+`.pkt` reading uses the external `packet-tracer-pkt-format` CLI (`v3.1.1`, licensed under GPL-3.0-or-later). `netlab-as-code` is MIT-licensed and does not vendor or copy any `packet-tracer-pkt-format` source code; `pkt` is invoked solely as an optional external CLI tool (installed separately or run via `uv run --with`).
+
 ## What Each Test Proves
 
 - `test_ospf_adjacencies_full`: Derives every expected OSPF neighbor pair from `labs/<name>/host_vars/*.yml` and verifies each adjacency reaches `Full`.

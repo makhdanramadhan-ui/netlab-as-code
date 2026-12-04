@@ -2,12 +2,19 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class StaticRouteSpec:
+    prefix: str
+    next_hop: str
+
+
+@dataclass(frozen=True)
 class SubinterfaceSpec:
     vlan_id: int
     address: str
     name: str = ""
     passive: bool = True
     isolated: bool = False
+    ospf_area: str = "0"
 
 
 @dataclass(frozen=True)
@@ -17,6 +24,7 @@ class InterfaceSpec:
     ospf_network: str | None = None
     ospf_cost: int | None = None
     passive: bool = False
+    ospf_area: str = "0"
     trunk_vlans: tuple[int, ...] = ()
     subinterfaces: tuple[SubinterfaceSpec, ...] = ()
 
@@ -29,6 +37,7 @@ class RouterSpec:
     interfaces: tuple[InterfaceSpec, ...]
     platform: str = "frr"
     role: str = "router"
+    static_routes: tuple[StaticRouteSpec, ...] = ()
 
 
 @dataclass(frozen=True)

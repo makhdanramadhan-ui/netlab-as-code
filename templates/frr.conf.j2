@@ -13,7 +13,7 @@ interface lo
 {% if iface.address is defined and iface.address %}
 interface {{ iface.name }}
  ip address {{ iface.address }}
- ip ospf area 0
+ ip ospf area {{ iface.ospf_area | default('0') }}
 {% if iface.ospf_network is defined %}
  ip ospf network {{ iface.ospf_network }}
 {% endif %}
@@ -29,11 +29,17 @@ interface {{ iface.name }}
 interface {{ iface.name }}.{{ sub.vlan_id }}
  ip address {{ sub.address }}
 {% if not (sub.isolated | default(false)) %}
- ip ospf area 0
+ ip ospf area {{ sub.ospf_area | default('0') }}
 {% endif %}
 !
 {% endfor %}
 {% endfor %}
+{% for sr in static_routes | default([]) %}
+ip route {{ sr.prefix }} {{ sr.next_hop }}
+{% endfor %}
+{% if static_routes | default([]) %}
+!
+{% endif %}
 router ospf
  ospf router-id {{ router_id }}
  passive-interface lo

@@ -1,9 +1,10 @@
-.PHONY: up deploy test down lint dashboard plan apply verify new-lab
+.PHONY: up deploy test down lint dashboard plan apply verify new-lab import-pkt import-config
 
 SUDO := $(shell [ $$(id -u) -eq 0 ] && echo "" || echo "sudo -E")
 LAB ?= sample
 LAB_DIR := labs/$(LAB)
 INVENTORY ?= $(LAB_DIR)/hosts.yml
+ROUTER_PLATFORM ?= frr
 
 up:
 	$(SUDO) containerlab deploy -t $(LAB_DIR)/topology.clab.yml --reconfigure
@@ -39,3 +40,11 @@ dashboard:
 new-lab:
 	@if [ -z "$(NAME)" ]; then echo "Usage: make new-lab NAME=<name>" >&2; exit 1; fi
 	uv run python scripts/new_lab.py --name "$(NAME)"
+
+import-pkt:
+	@if [ -z "$(FILE)" ] || [ -z "$(NAME)" ]; then echo "Usage: make import-pkt FILE=<path.pkt> NAME=<lab>" >&2; exit 1; fi
+	PYTHONPATH=. uv run python scripts/import_lab.py pkt --file "$(FILE)" --name "$(NAME)" --router-platform "$(ROUTER_PLATFORM)"
+
+import-config:
+	@if [ -z "$(DIR)" ] || [ -z "$(NAME)" ]; then echo "Usage: make import-config DIR=<dir> NAME=<lab>" >&2; exit 1; fi
+	PYTHONPATH=. uv run python scripts/import_lab.py config --dir "$(DIR)" --name "$(NAME)" --router-platform "$(ROUTER_PLATFORM)"

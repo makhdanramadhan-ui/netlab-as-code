@@ -488,3 +488,54 @@ jobs:
         run: |
           docker rm -f chr-device-test || true
           docker network rm chr-data-1 chr-data-2 chr-data-3 chr-data-4 chr-data-5 chr-data-6 || true
+
+  import-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Install Ansible collections
+        run: |
+          for i in 1 2 3; do
+            uv run ansible-galaxy collection install -r requirements.yml && break
+            sleep 5
+          done
+
+      - name: Install containerlab
+        run: curl -sL https://containerlab.dev/setup | sudo -E bash -s "all"
+
+      - name: Import Packet Tracer and Cisco config fixtures
+        run: |
+          make import-pkt FILE=tests/fixtures/import/branch_ospf.pkt NAME=imported-pkt
+          make import-config DIR=tests/fixtures/import/configs NAME=imported-cfg
+          test -f labs/imported-pkt/IMPORT_REPORT.md
+          test -f labs/imported-cfg/IMPORT_REPORT.md
+
+      - name: Deploy and verify imported .pkt lab
+        run: |
+          make up LAB=imported-pkt
+          make deploy LAB=imported-pkt
+          make test LAB=imported-pkt
+
+      - name: Destroy imported .pkt lab
+        if: always()
+        run: make down LAB=imported-pkt || true
+
+      - name: Deploy and verify imported config lab
+        run: |
+          make up LAB=imported-cfg
+          make deploy LAB=imported-cfg
+          make test LAB=imported-cfg
+
+      - name: Destroy imported config lab
+        if: always()
+        run: make down LAB=imported-cfg || true

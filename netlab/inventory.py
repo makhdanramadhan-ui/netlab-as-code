@@ -13,6 +13,7 @@ from netlab.models import (
     RadioSpec,
     RouterSpec,
     SsidSpec,
+    StaticRouteSpec,
     SubinterfaceSpec,
     SwitchPortSpec,
     SwitchSpec,
@@ -58,6 +59,7 @@ def load_routers(host_vars_dir: Path | None = None) -> dict[str, RouterSpec]:
                 ospf_network=item.get("ospf_network"),
                 ospf_cost=item.get("ospf_cost"),
                 passive=bool(item.get("passive", False)),
+                ospf_area=str(item.get("ospf_area", "0")),
                 trunk_vlans=tuple(int(v) for v in item.get("trunk_vlans", [])),
                 subinterfaces=tuple(
                     SubinterfaceSpec(
@@ -66,11 +68,16 @@ def load_routers(host_vars_dir: Path | None = None) -> dict[str, RouterSpec]:
                         name=str(sub.get("name", "")),
                         passive=bool(sub.get("passive", True)),
                         isolated=bool(sub.get("isolated", False)),
+                        ospf_area=str(sub.get("ospf_area", "0")),
                     )
                     for sub in item.get("subinterfaces", [])
                 ),
             )
             for item in data.get("interfaces", [])
+        )
+        static_routes = tuple(
+            StaticRouteSpec(prefix=str(sr["prefix"]), next_hop=str(sr["next_hop"]))
+            for sr in data.get("static_routes", [])
         )
         routers[path.stem] = RouterSpec(
             name=path.stem,
@@ -79,6 +86,7 @@ def load_routers(host_vars_dir: Path | None = None) -> dict[str, RouterSpec]:
             interfaces=interfaces,
             platform=platform,
             role=role,
+            static_routes=static_routes,
         )
     return routers
 
