@@ -323,12 +323,10 @@ def main() -> int:
                 alert = page.locator('[role="alert"]')
                 if alert.count() > 0:
                     raise AssertionError(f"Chaos page error: {alert.first.inner_text()}")
-                page.locator(
-                    'button[data-link-state="up"]', has_text="r1-eth1--r2-eth1"
-                ).wait_for(timeout=20000)
-                convergence_text = page.locator(
-                    '[data-testid="chaos-convergence-ms"]'
-                ).inner_text()
+                page.locator('button[data-link-state="up"]', has_text="r1-eth1--r2-eth1").wait_for(
+                    timeout=20000
+                )
+                convergence_text = page.locator('[data-testid="chaos-convergence-ms"]').inner_text()
                 events.append(
                     {
                         "t": round(time.monotonic() - started_at, 2),
