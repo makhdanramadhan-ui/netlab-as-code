@@ -362,7 +362,11 @@ def test_chaos_convergence_success_and_timeout(tmp_path: Path) -> None:
         assert gw.link_up[("r1", "eth2")] is True
 
     failing_gw = FakeLabGateway(fail_convergence=True)
-    app_timeout = create_app(gateway=failing_gw, db_path=tmp_path / "dash_timeout.db")
+    app_timeout = create_app(
+        gateway=failing_gw,
+        db_path=tmp_path / "dash_timeout.db",
+        runner=FakeProcessRunner(),
+    )
     with TestClient(app_timeout) as client:
         timeout_resp = client.post(
             "/api/chaos/convergence",
