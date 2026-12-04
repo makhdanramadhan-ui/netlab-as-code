@@ -71,4 +71,36 @@ describe("topologyGraph", () => {
     expect(isRouterToRouterLink(links[1]!)).toBe(false);
     expect(formatLinkLabel(links[1]!)).toBe("eth3 - eth1");
   });
+
+  it("renders switch nodes and port VLAN edge labels", () => {
+    const swNodes: NodeStatus[] = [
+      {
+        name: "sw1",
+        kind: "mikrotik_ros",
+        image: "vrnetlab/mikrotik_routeros:7.18.2",
+        state: "running",
+        management_ip: "172.20.20.10",
+        platform: "routeros",
+        role: "switch",
+        port_vlans: { ether3: "VLAN 10" },
+      },
+      { name: "h1", kind: "linux", image: "multitool", state: "running", management_ip: "172.20.20.6", platform: "host", role: "host" },
+    ];
+    const swLinks: LinkStatus[] = [
+      {
+        id: "sw1-ether3--h1-eth1",
+        endpoints: [
+          { node: "sw1", interface: "ether3" },
+          { node: "h1", interface: "eth1" },
+        ],
+        state: "up",
+      },
+    ];
+    const els = buildGraphElements(swNodes, swLinks, []);
+    const sw = els.find((el) => el.group === "nodes" && el.data.id === "sw1");
+    expect(sw?.data.role).toBe("switch");
+    expect(sw?.data.label).toBe("sw1 (RouterOS)\nSwitch");
+    const edge = els.find((el) => el.group === "edges" && el.data.id === "sw1-ether3--h1-eth1");
+    expect(edge?.data.label).toBe("ether3 - eth1 (VLAN 10)");
+  });
 });

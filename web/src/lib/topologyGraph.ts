@@ -7,12 +7,16 @@ export interface NodePosition {
 }
 
 const SQUARE_LAYOUT: Record<string, NodePosition> = {
-  h1: { x: 80, y: 200 },
-  r1: { x: 240, y: 200 },
-  r2: { x: 430, y: 95 },
-  r3: { x: 430, y: 305 },
-  r4: { x: 620, y: 200 },
-  h2: { x: 780, y: 200 },
+  h1: { x: 50, y: 70 },
+  h3: { x: 50, y: 155 },
+  h4: { x: 50, y: 245 },
+  h5: { x: 50, y: 330 },
+  sw1: { x: 185, y: 200 },
+  r1: { x: 340, y: 200 },
+  r2: { x: 520, y: 95 },
+  r3: { x: 520, y: 305 },
+  r4: { x: 700, y: 200 },
+  h2: { x: 850, y: 200 },
 };
 
 const LINK_COST_LABELS: Record<string, string> = {
@@ -35,8 +39,12 @@ export function formatPlatformLabel(platform?: string): string {
   return platform;
 }
 
-export function isRouterNode(name: string): boolean {
-  return name.startsWith("r");
+export function isRouterNode(name: string, role?: string): boolean {
+  return role ? role === "router" : name.startsWith("r");
+}
+
+export function isSwitchNode(name: string, role?: string): boolean {
+  return role ? role === "switch" : name.startsWith("sw");
 }
 
 export function isRouterToRouterLink(link: LinkStatus): boolean {
@@ -55,23 +63,32 @@ export function getNodePosition(name: string, index: number): NodePosition {
   if (preset) {
     return preset;
   }
-  return { x: 140 + index * 120, y: 400 };
+  return { x: 140 + index * 120, y: 420 };
 }
 
-export function formatLinkLabel(link: LinkStatus): string {
+export function formatLinkLabel(
+  link: LinkStatus,
+  nodeMap?: Map<string, NodeStatus>,
+): string {
   const [a, b] = link.endpoints;
   if (!a || !b) {
     return link.id;
   }
   const cost = LINK_COST_LABELS[link.id];
   const base = `${a.interface} - ${b.interface}`;
-  return cost ? `${base} (${cost})` : base;
+  if (cost) {
+    return `${base} (${cost})`;
+  }
+  const aVlan = nodeMap?.get(a.node)?.port_vlans?.[a.interface];
+  const bVlan = nodeMap?.get(b.node)?.port_vlans?.[b.interface];
+  const vlanTag = aVlan || bVlan;
+  return vlanTag ? `${base} (${vlanTag})` : base;
 }
 
 export interface GraphNodeData {
   id: string;
   label: string;
-  role: "router" | "host";
+  role: "router" | "switch" | "host";
   platform: string;
   state: string;
   managementIp: string;
@@ -97,20 +114,34 @@ export function buildGraphElements(
   for (const summary of neighbors) {
     neighborMap.set(summary.router, summary);
   }
+  const nodeMap = new Map<string, NodeStatus>();
+  for (const node of nodes) {
+    nodeMap.set(node.name, node);
+  }
 
   const nodeElements: ElementDefinition[] = nodes.map((node, index) => {
-    const role = isRouterNode(node.name) ? "router" : "host";
+    const role: "router" | "switch" | "host" = isSwitchNode(node.name, node.role)
+      ? "switch"
+      : isRouterNode(node.name, node.role)
+        ? "router"
+        : "host";
     const platformLabel = formatPlatformLabel(
-      node.platform ?? (role === "router" ? "frr" : "host"),
+      node.platform ?? (role === "router" ? "frr" : role === "switch" ? "routeros" : "host"),
     );
     const summary = neighborMap.get(node.name);
     const fullNeighbors = summary?.full_count ?? 0;
     const totalNeighbors = summary?.total_count ?? 0;
-    const baseLabel = role === "router" ? `${node.name} (${platformLabel})` : node.name;
-    const label =
-      role === "router" && node.state === "running" && totalNeighbors > 0
-        ? `${baseLabel}\n${fullNeighbors}/${totalNeighbors} Full`
-        : baseLabel;
+
+    let label = node.name;
+    if (role === "router") {
+      const baseLabel = `${node.name} (${platformLabel})`;
+      label =
+        node.state === "running" && totalNeighbors > 0
+          ? `${baseLabel}\n${fullNeighbors}/${totalNeighbors} Full`
+          : baseLabel;
+    } else if (role === "switch") {
+      label = `${node.name} (${platformLabel})\nSwitch`;
+    }
 
     const data: GraphNodeData = {
       id: node.name,
@@ -138,7 +169,7 @@ export function buildGraphElements(
         id: link.id,
         source: a!.node,
         target: b!.node,
-        label: formatLinkLabel(link),
+        label: formatLinkLabel(link, nodeMap),
         state: link.state,
         routerToRouter: isRouterToRouterLink(link),
       };

@@ -10,6 +10,8 @@ import type {
   RouterInterfacesResponse,
   RouterNeighborsResponse,
   RouterRoutesResponse,
+  SwitchMacTableResponse,
+  SwitchVlansResponse,
   TestRunDetail,
   TestRunsListResponse,
 } from "./types";
@@ -108,6 +110,10 @@ export const api = {
     requestJson<RouterInterfacesResponse>(`/api/routers/${encodeURIComponent(name)}/interfaces`),
   getRouterRoutes: (name: string) =>
     requestJson<RouterRoutesResponse>(`/api/routers/${encodeURIComponent(name)}/routes`),
+  getSwitchVlans: (name: string) =>
+    requestJson<SwitchVlansResponse>(`/api/switches/${encodeURIComponent(name)}/vlans`),
+  getSwitchMacTable: (name: string) =>
+    requestJson<SwitchMacTableResponse>(`/api/switches/${encodeURIComponent(name)}/mac-table`),
   setLinkDown: (linkId: string) =>
     requestJson<LinkActionResponse>(`/api/links/${encodeURIComponent(linkId)}/down`, {
       method: "POST",

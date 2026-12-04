@@ -11,12 +11,16 @@ from netlab.dashboard.schemas import (
     RouterInterfacesResponse,
     RouterNeighborsResponse,
     RouterRoutesResponse,
+    SwitchMacTableResponse,
+    SwitchVlansResponse,
 )
 from netlab.dashboard.services import (
     build_lab_status,
     get_router_interfaces,
     get_router_neighbors,
     get_router_routes,
+    get_switch_mac_table,
+    get_switch_vlans,
     set_link_action,
 )
 
@@ -86,6 +90,24 @@ def read_router_interfaces(name: str, gateway: GatewayDep) -> RouterInterfacesRe
 )
 def read_router_routes(name: str, gateway: GatewayDep) -> RouterRoutesResponse:
     return get_router_routes(gateway, name)
+
+
+@router.get(
+    "/switches/{name}/vlans",
+    response_model=SwitchVlansResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+def read_switch_vlans(name: str, gateway: GatewayDep) -> SwitchVlansResponse:
+    return get_switch_vlans(gateway, name)
+
+
+@router.get(
+    "/switches/{name}/mac-table",
+    response_model=SwitchMacTableResponse,
+    responses={404: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
+)
+def read_switch_mac_table(name: str, gateway: GatewayDep) -> SwitchMacTableResponse:
+    return get_switch_mac_table(gateway, name)
 
 
 @router.post(

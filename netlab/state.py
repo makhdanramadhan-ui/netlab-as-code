@@ -1,6 +1,6 @@
 from netlab.docker import CONTAINER_PREFIX, docker_exec
 from netlab.drivers import get_driver
-from netlab.models import InterfaceState, OspfNeighbor, RouteEntry
+from netlab.models import InterfaceState, MacEntry, OspfNeighbor, RouteEntry, VlanEntry
 
 
 def get_ospf_neighbors(node: str, prefix: str = CONTAINER_PREFIX) -> list[OspfNeighbor]:
@@ -22,6 +22,20 @@ def set_link_state(
     prefix: str = CONTAINER_PREFIX,
 ) -> None:
     get_driver(node, prefix=prefix).set_link_state(interface, up=up)
+
+
+def get_vlans(node: str, prefix: str = CONTAINER_PREFIX) -> list[VlanEntry]:
+    driver = get_driver(node, prefix=prefix)
+    if not hasattr(driver, "get_vlans"):
+        return []
+    return driver.get_vlans()
+
+
+def get_mac_table(node: str, prefix: str = CONTAINER_PREFIX) -> list[MacEntry]:
+    driver = get_driver(node, prefix=prefix)
+    if not hasattr(driver, "get_mac_table"):
+        return []
+    return driver.get_mac_table()
 
 
 def ping(

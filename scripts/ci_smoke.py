@@ -48,9 +48,19 @@ def main() -> int:
             lab_resp.raise_for_status()
             lab = lab_resp.json()
             assert lab["running"] is True, f"Expected lab running=True, got {lab}"
-            assert len(lab["nodes"]) == 6, f"Expected 6 nodes, got {len(lab['nodes'])}"
-            assert len(lab["links"]) == 6, f"Expected 6 links, got {len(lab['links'])}"
+            assert len(lab["nodes"]) == 10, f"Expected 10 nodes, got {len(lab['nodes'])}"
+            assert len(lab["links"]) == 10, f"Expected 10 links, got {len(lab['links'])}"
             _print_section("GET /api/lab", lab)
+
+            sw_vlans_resp = client.get("/api/switches/sw1/vlans")
+            sw_vlans_resp.raise_for_status()
+            sw_vlans = sw_vlans_resp.json()
+            assert [v["vlan_id"] for v in sw_vlans["vlans"]] == [10, 20, 30]
+            _print_section("GET /api/switches/sw1/vlans", sw_vlans)
+
+            sw_mac_resp = client.get("/api/switches/sw1/mac-table")
+            sw_mac_resp.raise_for_status()
+            _print_section("GET /api/switches/sw1/mac-table", sw_mac_resp.json())
 
             nbr: dict[str, object] = {}
             nbr_deadline = time.monotonic() + 45.0
@@ -92,7 +102,7 @@ def main() -> int:
             run_resp.raise_for_status()
             run_data = run_resp.json()
             assert run_data["status"] == "passed", f"Test run not passed: {run_data}"
-            assert run_data["total"] >= 5 and run_data["failed"] == 0
+            assert run_data["total"] >= 10 and run_data["failed"] == 0
             _print_section(f"GET /api/tests/runs/{run_id}", run_data)
 
             route_deadline = time.monotonic() + 20.0

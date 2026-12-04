@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from netlab.inventory import load_inventory_hosts, load_routers
+from netlab.inventory import load_inventory_hosts, load_routers, load_switches
 
 
 def _latest_backup(backups_dir: Path, router: str, since_ts: float) -> Path | None:
@@ -27,13 +27,13 @@ def main(argv: list[str] | None = None) -> int:
 
     start_ts = time.time()
     inv_hosts = load_inventory_hosts(Path(args.inventory))
-    routers = load_routers()
+    devices = {**load_routers(), **load_switches()}
     backups_dir = Path("backups")
     backups_dir.mkdir(parents=True, exist_ok=True)
     ts_tag = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(start_ts))
     json_backups: dict[str, Path] = {}
     for name, inv_host in inv_hosts.items():
-        spec = routers.get(name)
+        spec = devices.get(name)
         if spec is None or spec.platform != "routeros" or not inv_host.ansible_host:
             continue
         snap_path = backups_dir / f"{name}-{ts_tag}.json"
@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print("Verification failed; initiating rollback from pre-apply backups...", file=sys.stderr)
     for name in inv_hosts:
-        spec = routers.get(name)
+        spec = devices.get(name)
         if spec is None or spec.platform != "routeros":
             continue
         backup = json_backups.get(name) or _latest_backup(backups_dir, name, start_ts)

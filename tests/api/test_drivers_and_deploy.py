@@ -1,8 +1,8 @@
 from pathlib import Path
 
 from netlab.drivers.routeros import RouterOSDriver
-from netlab.inventory import load_inventory_hosts, load_routers
-from netlab.models import InterfaceSpec, RouterSpec
+from netlab.inventory import load_inventory_hosts, load_routers, load_switches
+from netlab.models import InterfaceSpec, RouterSpec, SwitchPortSpec, SwitchSpec, VlanSpec
 from netlab.routeros_deploy import (
     MANAGED_COMMENT,
     apply_records,
@@ -171,3 +171,56 @@ def test_routeros_driver_parses_neighbors_routes_and_interfaces(monkeypatch) -> 
 
     drv.set_link_state("ether2", up=False)
     assert store["/interface"][0]["disabled"] is True
+
+
+def test_load_switches_and_router_subinterfaces() -> None:
+    routers = load_routers()
+    assert "sw1" not in routers
+    eth3 = next(i for i in routers["r1"].interfaces if i.name == "eth3")
+    assert eth3.trunk_vlans == (10, 20, 30)
+    assert [s.vlan_id for s in eth3.subinterfaces] == [10, 20, 30]
+    assert eth3.subinterfaces[2].isolated is True
+
+    switches = load_switches()
+    assert "sw1" in switches
+    sw1 = switches["sw1"]
+    assert sw1.platform == "routeros"
+    assert [v.id for v in sw1.vlans] == [10, 20, 30]
+    assert sw1.ports[0].mode == "trunk"
+    assert sw1.ports[0].allowed_vlans == (10, 20, 30)
+
+
+def test_routeros_switch_deploy_idempotent_and_driver(monkeypatch) -> None:
+    spec = SwitchSpec(
+        name="sw1",
+        platform="routeros",
+        vlans=(VlanSpec(10, "users"), VlanSpec(20, "servers")),
+        ports=(
+            SwitchPortSpec("ether2", "trunk", allowed_vlans=(10, 20)),
+            SwitchPortSpec("ether3", "access", access_vlan=10),
+            SwitchPortSpec("ether4", "access", access_vlan=20),
+        ),
+    )
+    store: dict[str, list[dict[str, object]]] = {}
+    api = _FakeApi(store)
+    desired = desired_records(spec)
+    assert apply_records(api, desired) is True
+    assert apply_records(api, desired) is False
+
+    backup_text = "\n".join(format_records(desired))
+    parsed = parse_backup_records(backup_text)
+    assert format_records(parsed) == format_records(desired)
+
+    store["/interface/bridge/host"] = [
+        {"mac-address": "02:00:00:00:00:10", "vid": 10, "on-interface": "ether3", "dynamic": True},
+    ]
+    monkeypatch.setattr("netlab.drivers.routeros.connect", lambda **kwargs: _FakeApi(store))
+    drv = RouterOSDriver("127.0.0.1", "admin", "admin")
+    vlans = drv.get_vlans()
+    assert [v.vlan_id for v in vlans] == [10, 20]
+    assert vlans[0].tagged == ("ether2",)
+    assert vlans[0].untagged == ("ether3",)
+    macs = drv.get_mac_table()
+    assert len(macs) == 1
+    assert macs[0].vlan_id == 10
+    assert macs[0].interface == "ether3"

@@ -7,12 +7,22 @@ from typing import Protocol
 import yaml
 
 from netlab.docker import CONTAINER_PREFIX, container_name
-from netlab.inventory import DEFAULT_INVENTORY_DIR, load_routers
-from netlab.models import InterfaceState, OspfNeighbor, RouteEntry, RouterSpec
+from netlab.inventory import DEFAULT_INVENTORY_DIR, load_routers, load_switches
+from netlab.models import (
+    InterfaceState,
+    MacEntry,
+    OspfNeighbor,
+    RouteEntry,
+    RouterSpec,
+    SwitchSpec,
+    VlanEntry,
+)
 from netlab.state import (
     get_interfaces,
+    get_mac_table,
     get_ospf_neighbors,
     get_routes,
+    get_vlans,
     ping,
     set_link_state,
     traceroute,
@@ -29,6 +39,7 @@ class TopologyNode:
     kind: str
     image: str
     platform: str = "host"
+    role: str = "host"
 
 
 @dataclass(frozen=True)
@@ -53,6 +64,8 @@ class LabGateway(Protocol):
 
     def load_routers(self) -> dict[str, RouterSpec]: ...
 
+    def load_switches(self) -> dict[str, SwitchSpec]: ...
+
     def get_container_runtime(self, node: str) -> ContainerRuntime: ...
 
     def get_interfaces(self, node: str) -> dict[str, InterfaceState]: ...
@@ -60,6 +73,10 @@ class LabGateway(Protocol):
     def get_ospf_neighbors(self, node: str) -> list[OspfNeighbor]: ...
 
     def get_routes(self, node: str) -> dict[str, list[RouteEntry]]: ...
+
+    def get_vlans(self, node: str) -> list[VlanEntry]: ...
+
+    def get_mac_table(self, node: str) -> list[MacEntry]: ...
 
     def set_link_state(self, node: str, interface: str, up: bool) -> None: ...
 
@@ -119,15 +136,28 @@ class LiveLabGateway:
     def list_topology_nodes(self) -> list[TopologyNode]:
         nodes, _ = parse_topology(self._topology_path)
         routers = self.load_routers()
-        return [
-            TopologyNode(
-                name=node.name,
-                kind=node.kind,
-                image=node.image,
-                platform=routers[node.name].platform if node.name in routers else "host",
+        switches = self.load_switches()
+        result: list[TopologyNode] = []
+        for node in nodes:
+            if node.name in routers:
+                platform = routers[node.name].platform
+                role = "router"
+            elif node.name in switches:
+                platform = switches[node.name].platform
+                role = "switch"
+            else:
+                platform = "host"
+                role = "host"
+            result.append(
+                TopologyNode(
+                    name=node.name,
+                    kind=node.kind,
+                    image=node.image,
+                    platform=platform,
+                    role=role,
+                )
             )
-            for node in nodes
-        ]
+        return result
 
     def list_topology_links(self) -> list[TopologyLink]:
         _, links = parse_topology(self._topology_path)
@@ -135,6 +165,9 @@ class LiveLabGateway:
 
     def load_routers(self) -> dict[str, RouterSpec]:
         return load_routers(self._inventory_dir)
+
+    def load_switches(self) -> dict[str, SwitchSpec]:
+        return load_switches(self._inventory_dir)
 
     def get_container_runtime(self, node: str) -> ContainerRuntime:
         try:
@@ -173,6 +206,12 @@ class LiveLabGateway:
 
     def get_routes(self, node: str) -> dict[str, list[RouteEntry]]:
         return get_routes(node, prefix=self._prefix)
+
+    def get_vlans(self, node: str) -> list[VlanEntry]:
+        return get_vlans(node, prefix=self._prefix)
+
+    def get_mac_table(self, node: str) -> list[MacEntry]:
+        return get_mac_table(node, prefix=self._prefix)
 
     def set_link_state(self, node: str, interface: str, up: bool) -> None:
         set_link_state(node, interface, up=up, prefix=self._prefix)

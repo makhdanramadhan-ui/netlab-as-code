@@ -4,10 +4,15 @@ import subprocess
 from pathlib import Path
 
 from netlab.docker import CONTAINER_PREFIX, container_name
-from netlab.drivers.base import DriverError, RouterDriver
+from netlab.drivers.base import DriverError, RouterDriver, SwitchDriver
 from netlab.drivers.frr import FrrDriver
 from netlab.drivers.routeros import RouterOSDriver
-from netlab.inventory import DEFAULT_INVENTORY_DIR, load_inventory_hosts, load_routers
+from netlab.inventory import (
+    DEFAULT_INVENTORY_DIR,
+    load_inventory_hosts,
+    load_routers,
+    load_switches,
+)
 
 
 def _docker_management_ip(node: str, prefix: str = CONTAINER_PREFIX) -> str:
@@ -52,7 +57,8 @@ def get_driver(
     inventory_path: Path | None = None,
 ) -> RouterDriver:
     routers = load_routers(host_vars_dir)
-    spec = routers.get(node)
+    switches = load_switches(host_vars_dir)
+    spec = routers.get(node) or switches.get(node)
     if spec is None or spec.platform == "frr":
         return FrrDriver(node, prefix=prefix)
     if spec.platform != "routeros":
@@ -101,5 +107,6 @@ __all__ = [
     "FrrDriver",
     "RouterDriver",
     "RouterOSDriver",
+    "SwitchDriver",
     "get_driver",
 ]

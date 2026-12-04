@@ -12,10 +12,15 @@ from netlab.dashboard.topology import ContainerRuntime, TopologyLink, TopologyNo
 from netlab.models import (
     InterfaceSpec,
     InterfaceState,
+    MacEntry,
     NextHop,
     OspfNeighbor,
     RouteEntry,
     RouterSpec,
+    SwitchPortSpec,
+    SwitchSpec,
+    VlanEntry,
+    VlanSpec,
 )
 
 
@@ -100,11 +105,29 @@ class FakeLabGateway:
     def load_routers(self) -> dict[str, RouterSpec]:
         return dict(self._routers)
 
+    def load_switches(self) -> dict[str, SwitchSpec]:
+        return {
+            "sw1": SwitchSpec(
+                name="sw1",
+                platform="routeros",
+                vlans=(VlanSpec(10, "users"), VlanSpec(20, "servers")),
+                ports=(
+                    SwitchPortSpec("ether2", "trunk", allowed_vlans=(10, 20)),
+                    SwitchPortSpec("ether3", "access", access_vlan=10),
+                ),
+            )
+        }
+
     def get_container_runtime(self, node: str) -> ContainerRuntime:
         idx = {"r1": 2, "r2": 3, "r3": 4, "r4": 5, "h1": 6, "h2": 7}.get(node, 10)
         return ContainerRuntime(state="running", management_ip=f"172.20.20.{idx}")
 
     def get_interfaces(self, node: str) -> dict[str, InterfaceState]:
+        if node == "sw1":
+            return {
+                "ether2": InterfaceState("ether2", True, True, ()),
+                "ether3": InterfaceState("ether3", True, True, ()),
+            }
         router = self._routers[node]
         return {
             iface.name: InterfaceState(
@@ -157,6 +180,19 @@ class FakeLabGateway:
         if self.fail_convergence and not self.link_up.get(("r1", "eth1"), True):
             return False
         return True
+
+    def get_vlans(self, node: str) -> list[VlanEntry]:
+        if node == "sw1":
+            return [
+                VlanEntry(10, "bridge0", ("ether2",), ("ether3",)),
+                VlanEntry(20, "bridge0", ("ether2",), ()),
+            ]
+        return []
+
+    def get_mac_table(self, node: str) -> list[MacEntry]:
+        if node == "sw1":
+            return [MacEntry("02:00:00:00:00:10", 10, "ether3", True, False)]
+        return []
 
     def traceroute(self, host: str, target: str, max_hops: int = 10) -> str:
         if self.link_up.get(("r1", "eth1"), True):
@@ -563,3 +599,24 @@ def test_ws_state_streams_during_slow_convergence(tmp_path: Path) -> None:
                 assert restored_link["state"] == "up"
                 r1_restored = next(n for n in restored_snapshot["neighbors"] if n["router"] == "r1")
                 assert r1_restored["full_count"] == 2
+
+
+def test_switch_vlans_and_mac_table_endpoints(tmp_path: Path) -> None:
+    app = create_app(gateway=FakeLabGateway(), db_path=tmp_path / "dash.db")
+    with TestClient(app) as client:
+        vlans_res = client.get("/api/switches/sw1/vlans")
+        assert vlans_res.status_code == 200
+        vlans_data = vlans_res.json()
+        assert vlans_data["switch"] == "sw1"
+        assert [v["vlan_id"] for v in vlans_data["vlans"]] == [10, 20]
+        assert vlans_data["vlans"][0]["name"] == "users"
+
+        mac_res = client.get("/api/switches/sw1/mac-table")
+        assert mac_res.status_code == 200
+        mac_data = mac_res.json()
+        assert mac_data["switch"] == "sw1"
+        assert mac_data["entries"][0]["mac_address"] == "02:00:00:00:00:10"
+        assert mac_data["entries"][0]["vlan_id"] == 10
+
+        missing_res = client.get("/api/switches/unknown/vlans")
+        assert missing_res.status_code == 404

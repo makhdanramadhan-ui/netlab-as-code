@@ -31,6 +31,11 @@ from netlab.dashboard.schemas import (
     RouterNeighborSummary,
     RouterRoutesResponse,
     StateSnapshotEvent,
+    SwitchMacOut,
+    SwitchMacTableResponse,
+    SwitchPortOut,
+    SwitchVlanOut,
+    SwitchVlansResponse,
     TestCaseResult,
 )
 from netlab.dashboard.topology import LabGateway, TopologyLink
@@ -54,7 +59,10 @@ def _safe_interfaces(gateway: LabGateway, node: str) -> dict[str, bool]:
 def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
     topo_nodes = gateway.list_topology_nodes()
     topo_links = gateway.list_topology_links()
-    router_names = set(gateway.load_routers().keys())
+    routers = gateway.load_routers()
+    switches = gateway.load_switches()
+    router_names = set(routers.keys())
+    device_names = router_names | set(switches.keys())
 
     nodes: list[NodeStatus] = []
     node_states: dict[str, str] = {}
@@ -63,6 +71,23 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
 
     for node, runtime in zip(topo_nodes, runtimes, strict=True):
         node_states[node.name] = runtime.state
+        port_vlans: dict[str, str] = {}
+        if node.name in switches:
+            for port in switches[node.name].ports:
+                if port.mode == "access" and port.access_vlan is not None:
+                    port_vlans[port.name] = f"VLAN {port.access_vlan}"
+                elif port.mode == "trunk":
+                    vids = ",".join(str(v) for v in port.allowed_vlans)
+                    port_vlans[port.name] = f"Trunk {vids}" if vids else "Trunk"
+        elif node.name in routers:
+            for iface in routers[node.name].interfaces:
+                if iface.trunk_vlans:
+                    vids = ",".join(str(v) for v in iface.trunk_vlans)
+                    port_vlans[iface.name] = f"Trunk {vids}"
+
+        role: Literal["router", "switch", "host"] = (
+            "router" if node.name in router_names else "switch" if node.name in switches else "host"
+        )
         nodes.append(
             NodeStatus(
                 name=node.name,
@@ -71,15 +96,17 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
                 state=runtime.state,
                 management_ip=runtime.management_ip,
                 platform=node.platform,
+                role=role,
+                port_vlans=port_vlans,
             )
         )
 
-    running_routers = [r_name for r_name in router_names if node_states.get(r_name) == "running"]
+    running_devices = [d_name for d_name in device_names if node_states.get(d_name) == "running"]
     iface_cache: dict[str, dict[str, bool]] = {}
-    if running_routers:
-        with ThreadPoolExecutor(max_workers=len(running_routers)) as pool:
-            results = list(pool.map(lambda r: _safe_interfaces(gateway, r), running_routers))
-        iface_cache = dict(zip(running_routers, results, strict=True))
+    if running_devices:
+        with ThreadPoolExecutor(max_workers=len(running_devices)) as pool:
+            results = list(pool.map(lambda r: _safe_interfaces(gateway, r), running_devices))
+        iface_cache = dict(zip(running_devices, results, strict=True))
 
     links: list[LinkStatus] = []
     for link in topo_links:
@@ -89,11 +116,11 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
             link_state: str = "unknown"
         else:
             checks: list[bool] = []
-            if link.a_node in router_names:
+            if link.a_node in device_names:
                 a_map = iface_cache.get(link.a_node, {})
                 if link.a_interface in a_map:
                     checks.append(a_map[link.a_interface])
-            if link.b_node in router_names:
+            if link.b_node in device_names:
                 b_map = iface_cache.get(link.b_node, {})
                 if link.b_interface in b_map:
                     checks.append(b_map[link.b_interface])
@@ -211,18 +238,34 @@ def get_router_interfaces(gateway: LabGateway, name: str) -> RouterInterfacesRes
     )
     for iface_spec in spec.interfaces:
         live = live_ifaces.get(iface_spec.name)
+        fallback_addrs = [iface_spec.address] if iface_spec.address else []
         interfaces.append(
             RouterInterfaceOut(
                 name=iface_spec.name,
-                addresses=(
-                    list(live.addresses) if live and live.addresses else [iface_spec.address]
-                ),
+                addresses=list(live.addresses) if live and live.addresses else fallback_addrs,
                 admin_up=live.admin_up if live else None,
                 oper_up=live.oper_up if live else None,
                 ospf_cost=iface_spec.ospf_cost,
                 passive=iface_spec.passive,
             )
         )
+        for sub in iface_spec.subinterfaces:
+            sub_name = f"{iface_spec.name}.{sub.vlan_id}"
+            sub_live = live_ifaces.get(sub_name)
+            interfaces.append(
+                RouterInterfaceOut(
+                    name=sub_name,
+                    addresses=(
+                        list(sub_live.addresses)
+                        if sub_live and sub_live.addresses
+                        else [sub.address]
+                    ),
+                    admin_up=sub_live.admin_up if sub_live else None,
+                    oper_up=sub_live.oper_up if sub_live else None,
+                    ospf_cost=None,
+                    passive=sub.passive,
+                )
+            )
     return RouterInterfacesResponse(
         router=name,
         router_id=spec.router_id,
@@ -252,6 +295,104 @@ def get_router_neighbors(gateway: LabGateway, name: str) -> RouterNeighborsRespo
                 address=n.address,
             )
             for n in neighbors
+        ],
+    )
+
+
+def _validate_switch(gateway: LabGateway, name: str):
+    switches = gateway.load_switches()
+    if name not in switches:
+        raise ApiError(
+            404,
+            "switch_not_found",
+            f"Unknown switch '{name}'",
+            details={"known_switches": sorted(switches.keys())},
+        )
+    return switches[name]
+
+
+def get_switch_vlans(gateway: LabGateway, name: str) -> SwitchVlansResponse:
+    spec = _validate_switch(gateway, name)
+    meta_by_id = {v.id: v for v in spec.vlans}
+    try:
+        live_vlans = gateway.get_vlans(name)
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        live_vlans = []
+    try:
+        live_ifaces = gateway.get_interfaces(name)
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        live_ifaces = {}
+
+    if live_vlans:
+        vlan_rows = [
+            SwitchVlanOut(
+                vlan_id=v.vlan_id,
+                name=meta_by_id[v.vlan_id].name if v.vlan_id in meta_by_id else "",
+                isolated=meta_by_id[v.vlan_id].isolated if v.vlan_id in meta_by_id else False,
+                bridge=v.bridge,
+                tagged=list(v.tagged),
+                untagged=list(v.untagged),
+            )
+            for v in live_vlans
+        ]
+    else:
+        vlan_rows = [
+            SwitchVlanOut(
+                vlan_id=v.id,
+                name=v.name,
+                isolated=v.isolated,
+                bridge="bridge0",
+                tagged=[
+                    p.name for p in spec.ports if p.mode == "trunk" and v.id in p.allowed_vlans
+                ],
+                untagged=[
+                    p.name for p in spec.ports if p.mode == "access" and p.access_vlan == v.id
+                ],
+            )
+            for v in spec.vlans
+        ]
+
+    ports = [
+        SwitchPortOut(
+            name=p.name,
+            mode=p.mode,
+            access_vlan=p.access_vlan,
+            allowed_vlans=list(p.allowed_vlans),
+            admin_up=live_ifaces[p.name].admin_up if p.name in live_ifaces else None,
+            oper_up=live_ifaces[p.name].oper_up if p.name in live_ifaces else None,
+        )
+        for p in spec.ports
+    ]
+    return SwitchVlansResponse(
+        switch=name,
+        platform=spec.platform,
+        vlans=vlan_rows,
+        ports=ports,
+    )
+
+
+def get_switch_mac_table(gateway: LabGateway, name: str) -> SwitchMacTableResponse:
+    _validate_switch(gateway, name)
+    try:
+        entries = gateway.get_mac_table(name)
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError) as exc:
+        raise ApiError(
+            503,
+            "switch_unreachable",
+            f"Failed to query MAC table on '{name}'",
+            details={"reason": str(exc)},
+        ) from exc
+    return SwitchMacTableResponse(
+        switch=name,
+        entries=[
+            SwitchMacOut(
+                mac_address=e.mac_address,
+                vlan_id=e.vlan_id,
+                interface=e.interface,
+                dynamic=e.dynamic,
+                local=e.local,
+            )
+            for e in entries
         ],
     )
 

@@ -81,6 +81,13 @@ export function TopologyGraph({
           },
         },
         {
+          selector: 'node[role = "switch"]',
+          style: {
+            "background-color": "#0f766e",
+            "border-color": "#2dd4bf",
+          },
+        },
+        {
           selector: 'node[role = "host"]',
           style: {
             "background-color": "#334155",

@@ -4,9 +4,11 @@ import type {
   OspfNeighbor,
   RouteEntry,
   StateSnapshotEvent,
+  SwitchMacEntry,
+  SwitchVlan,
 } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
-import { isRouterNode } from "../lib/topologyGraph";
+import { isRouterNode, isSwitchNode } from "../lib/topologyGraph";
 
 interface RoutingPageProps {
   snapshot: StateSnapshotEvent | null;
@@ -15,16 +17,27 @@ interface RoutingPageProps {
 export function RoutingPage({ snapshot }: RoutingPageProps) {
   const routerNames = useMemo(() => {
     const fromSnapshot = snapshot?.nodes
-      .filter((node) => isRouterNode(node.name))
+      .filter((node) => isRouterNode(node.name, node.role))
       .map((node) => node.name);
     return fromSnapshot && fromSnapshot.length > 0 ? fromSnapshot : ["r1", "r2", "r3", "r4"];
   }, [snapshot?.nodes]);
 
+  const switchNames = useMemo(() => {
+    const fromSnapshot = snapshot?.nodes
+      .filter((node) => isSwitchNode(node.name, node.role))
+      .map((node) => node.name);
+    return fromSnapshot && fromSnapshot.length > 0 ? fromSnapshot : ["sw1"];
+  }, [snapshot?.nodes]);
+
   const [selectedRouter, setSelectedRouter] = useState("r1");
+  const [selectedSwitch, setSelectedSwitch] = useState("sw1");
   const [neighbors, setNeighbors] = useState<OspfNeighbor[]>([]);
   const [routes, setRoutes] = useState<Record<string, RouteEntry[]>>({});
+  const [switchVlans, setSwitchVlans] = useState<SwitchVlan[]>([]);
+  const [macEntries, setMacEntries] = useState<SwitchMacEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
 
   const loadRouting = useCallback(async (routerName: string) => {
     setLoading(true);
@@ -45,9 +58,31 @@ export function RoutingPage({ snapshot }: RoutingPageProps) {
     }
   }, []);
 
+  const loadSwitch = useCallback(async (switchName: string) => {
+    setSwitchError(null);
+    try {
+      const [vlanRes, macRes] = await Promise.all([
+        api.getSwitchVlans(switchName),
+        api.getSwitchMacTable(switchName),
+      ]);
+      setSwitchVlans(vlanRes.vlans);
+      setMacEntries(macRes.entries);
+    } catch (err) {
+      setSwitchError(formatFriendlyApiError(err));
+      setSwitchVlans([]);
+      setMacEntries([]);
+    }
+  }, []);
+
   useEffect(() => {
     void loadRouting(selectedRouter);
   }, [selectedRouter, snapshot, loadRouting]);
+
+  useEffect(() => {
+    if (switchNames.length > 0) {
+      void loadSwitch(selectedSwitch);
+    }
+  }, [selectedSwitch, snapshot, switchNames.length, loadSwitch]);
 
   const routeRows = useMemo(() => {
     return Object.entries(routes)
@@ -182,6 +217,131 @@ export function RoutingPage({ snapshot }: RoutingPageProps) {
                         <StatusBadge
                           label={entry.selected ? "selected" : "backup"}
                           tone={entry.selected ? "success" : "neutral"}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <div className="page-header" style={{ marginTop: 22, marginBottom: 14 }}>
+        <div>
+          <h2 className="page-title" style={{ fontSize: 18 }}>
+            Switching (VLAN &amp; MAC Table)
+          </h2>
+          <p className="page-subtitle">
+            Bridge VLAN membership and learned MAC table entries on RouterOS switches.
+          </p>
+        </div>
+        <div className="field-row">
+          <label className="field-label">
+            Switch
+            <select
+              aria-label="Select switch"
+              value={selectedSwitch}
+              onChange={(event) => setSelectedSwitch(event.target.value)}
+            >
+              {switchNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="btn"
+            style={{ alignSelf: "flex-end" }}
+            onClick={() => void loadSwitch(selectedSwitch)}
+          >
+            Refresh Switch
+          </button>
+        </div>
+      </div>
+
+      {switchError ? (
+        <div className="banner banner-error" role="alert" style={{ marginBottom: 14 }}>
+          {switchError}
+        </div>
+      ) : null}
+
+      <div className="grid-equal">
+        <section className="panel" aria-label="Switch VLAN table">
+          <div className="panel-header">
+            <h2 className="panel-title">VLAN Table ({selectedSwitch})</h2>
+            <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              {switchVlans.length} VLANs
+            </span>
+          </div>
+          {switchVlans.length === 0 ? (
+            <p className="empty-state">No VLANs configured.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>VLAN ID</th>
+                    <th>Name</th>
+                    <th>Policy</th>
+                    <th>Tagged Ports</th>
+                    <th>Untagged Ports</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {switchVlans.map((vlan) => (
+                    <tr key={vlan.vlan_id}>
+                      <td className="mono">{vlan.vlan_id}</td>
+                      <td>{vlan.name || "-"}</td>
+                      <td>
+                        <StatusBadge
+                          label={vlan.isolated ? "isolated" : "routed"}
+                          tone={vlan.isolated ? "warning" : "success"}
+                        />
+                      </td>
+                      <td className="mono">{vlan.tagged.join(", ") || "-"}</td>
+                      <td className="mono">{vlan.untagged.join(", ") || "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="panel" aria-label="Switch MAC table">
+          <div className="panel-header">
+            <h2 className="panel-title">MAC Table ({selectedSwitch})</h2>
+            <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              {macEntries.length} entries
+            </span>
+          </div>
+          {macEntries.length === 0 ? (
+            <p className="empty-state">No MAC entries learned yet.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>MAC Address</th>
+                    <th>VLAN</th>
+                    <th>Port</th>
+                    <th>Type</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {macEntries.map((entry) => (
+                    <tr key={`${entry.mac_address}-${entry.vlan_id}-${entry.interface}`}>
+                      <td className="mono">{entry.mac_address}</td>
+                      <td className="mono">{entry.vlan_id}</td>
+                      <td className="mono">{entry.interface}</td>
+                      <td>
+                        <StatusBadge
+                          label={entry.local ? "local" : entry.dynamic ? "dynamic" : "static"}
+                          tone={entry.dynamic ? "success" : "neutral"}
                         />
                       </td>
                     </tr>

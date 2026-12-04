@@ -19,6 +19,46 @@ export interface NodeStatus {
   state: string;
   management_ip: string | null;
   platform?: string;
+  role?: "router" | "switch" | "host";
+  port_vlans?: Record<string, string>;
+}
+
+export interface SwitchVlan {
+  vlan_id: number;
+  name: string;
+  isolated: boolean;
+  bridge: string;
+  tagged: string[];
+  untagged: string[];
+}
+
+export interface SwitchPort {
+  name: string;
+  mode: string;
+  access_vlan: number | null;
+  allowed_vlans: number[];
+  admin_up: boolean | null;
+  oper_up: boolean | null;
+}
+
+export interface SwitchVlansResponse {
+  switch: string;
+  platform: string;
+  vlans: SwitchVlan[];
+  ports: SwitchPort[];
+}
+
+export interface SwitchMacEntry {
+  mac_address: string;
+  vlan_id: number;
+  interface: string;
+  dynamic: boolean;
+  local: boolean;
+}
+
+export interface SwitchMacTableResponse {
+  switch: string;
+  entries: SwitchMacEntry[];
 }
 
 export interface LinkEndpoint {

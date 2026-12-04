@@ -1,0 +1,29 @@
+---
+role: switch
+platform: routeros
+vlans:
+  - id: 10
+    name: users
+    isolated: false
+  - id: 20
+    name: servers
+    isolated: false
+  - id: 30
+    name: isolated
+    isolated: true
+interfaces:
+  - name: ether2
+    mode: trunk
+    allowed_vlans: [10, 20, 30]
+  - name: ether3
+    mode: access
+    access_vlan: 10
+  - name: ether4
+    mode: access
+    access_vlan: 10
+  - name: ether5
+    mode: access
+    access_vlan: 20
+  - name: ether6
+    mode: access
+    access_vlan: 30

@@ -10,6 +10,7 @@ interface lo
  ip ospf area 0
 !
 {% for iface in interfaces %}
+{% if iface.address is defined and iface.address %}
 interface {{ iface.name }}
  ip address {{ iface.address }}
  ip ospf area 0
@@ -23,14 +24,28 @@ interface {{ iface.name }}
  ip ospf mtu-ignore
 {% endif %}
 !
+{% endif %}
+{% for sub in iface.subinterfaces | default([]) %}
+interface {{ iface.name }}.{{ sub.vlan_id }}
+ ip address {{ sub.address }}
+{% if not (sub.isolated | default(false)) %}
+ ip ospf area 0
+{% endif %}
+!
+{% endfor %}
 {% endfor %}
 router ospf
  ospf router-id {{ router_id }}
  passive-interface lo
 {% for iface in interfaces %}
-{% if iface.passive | default(false) %}
+{% if iface.passive | default(false) and iface.address is defined and iface.address %}
  passive-interface {{ iface.name }}
 {% endif %}
+{% for sub in iface.subinterfaces | default([]) %}
+{% if (sub.passive | default(true)) and not (sub.isolated | default(false)) %}
+ passive-interface {{ iface.name }}.{{ sub.vlan_id }}
+{% endif %}
+{% endfor %}
 {% endfor %}
 !
 line vty

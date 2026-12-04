@@ -10,8 +10,8 @@
         mode: "0755"
       changed_when: false
 
-- name: Render and apply router configurations
-  hosts: routers
+- name: Render and apply device configurations
+  hosts: all
   gather_facts: false
   vars:
     build_dir: "{{ (playbook_dir + '/../.build') | realpath }}"
@@ -22,6 +22,26 @@
     container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
 
   tasks:
+    - name: Ensure FRR VLAN subinterfaces and isolation rules
+      ansible.builtin.command:
+        cmd: >-
+          docker exec {{ container_name }} sh -c
+          'ip link set dev {{ item.0.name }} up &&
+          (ip link show {{ item.0.name }}.{{ item.1.vlan_id }} >/dev/null 2>&1 ||
+          ip link add link {{ item.0.name }} name {{ item.0.name }}.{{ item.1.vlan_id }} type vlan id {{ item.1.vlan_id }}) &&
+          ip link set dev {{ item.0.name }}.{{ item.1.vlan_id }} up
+          {% if item.1.isolated | default(false) %}
+          && (ip rule show | grep -q "iif {{ item.0.name }}.{{ item.1.vlan_id }} prohibit" ||
+          ip rule add priority {{ 1000 + item.1.vlan_id }} iif {{ item.0.name }}.{{ item.1.vlan_id }} prohibit)
+          {% if item.1.subnet is defined %}
+          && (ip rule show | grep -q "to {{ item.1.subnet }} prohibit" ||
+          ip rule add priority {{ 2000 + item.1.vlan_id }} to {{ item.1.subnet }} prohibit)
+          {% endif %}
+          {% endif %}'
+      loop: "{{ interfaces | default([]) | subelements('subinterfaces', {'skip_missing': true}) }}"
+      changed_when: false
+      when: (platform | default('frr')) == 'frr'
+
     - name: Render FRR configuration locally
       ansible.builtin.template:
         src: "{{ frr_template }}"

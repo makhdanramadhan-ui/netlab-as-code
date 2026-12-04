@@ -11,7 +11,7 @@
       changed_when: false
 
 - name: Plan configuration changes without applying
-  hosts: routers
+  hosts: all
   gather_facts: false
   vars:
     build_dir: "{{ (playbook_dir + '/../.build') | realpath }}"

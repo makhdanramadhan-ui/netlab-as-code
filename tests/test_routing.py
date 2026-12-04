@@ -88,8 +88,15 @@ def test_routing_table_reachability(
                 return False
             for iface in spec.interfaces:
                 st = ifaces.get(iface.name)
-                if st is None or not st.oper_up or iface.address not in st.addresses:
+                if st is None or not st.oper_up:
                     return False
+                if iface.address and iface.address not in st.addresses:
+                    return False
+                for sub in iface.subinterfaces:
+                    sub_name = f"{iface.name}.{sub.vlan_id}"
+                    sub_st = ifaces.get(sub_name)
+                    if sub_st is None or not sub_st.oper_up or sub.address not in sub_st.addresses:
+                        return False
 
             routes = get_routes(router_name)
             if len(routers) == 1:

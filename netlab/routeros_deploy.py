@@ -11,12 +11,19 @@ from typing import Any
 from librouteros import connect
 from librouteros.api import Api
 
-from netlab.inventory import DEFAULT_INVENTORY_DIR, load_inventory_hosts, load_routers
-from netlab.models import RouterSpec
+from netlab.inventory import (
+    DEFAULT_INVENTORY_DIR,
+    load_inventory_hosts,
+    load_routers,
+    load_switches,
+)
+from netlab.models import RouterSpec, SwitchSpec
 
 MANAGED_COMMENT = "netlab-managed"
 SECTIONS_ORDER = (
     "/interface bridge",
+    "/interface bridge port",
+    "/interface bridge vlan",
     "/ip address",
     "/routing ospf instance",
     "/routing ospf area",
@@ -42,7 +49,54 @@ def _connect_api(host: str, username: str, password: str, port: int, use_ssl: bo
     )
 
 
-def desired_records(spec: RouterSpec) -> dict[str, list[dict[str, Any]]]:
+def desired_records(spec: RouterSpec | SwitchSpec) -> dict[str, list[dict[str, Any]]]:
+    if isinstance(spec, SwitchSpec):
+        ports: list[dict[str, Any]] = []
+        for port in spec.ports:
+            if port.mode == "access":
+                ports.append(
+                    {
+                        "bridge": "bridge0",
+                        "interface": port.name,
+                        "pvid": str(port.access_vlan if port.access_vlan is not None else 1),
+                        "frame-types": "admit-only-untagged-and-priority-tagged",
+                    }
+                )
+            else:
+                ports.append(
+                    {
+                        "bridge": "bridge0",
+                        "interface": port.name,
+                        "pvid": "1",
+                        "frame-types": "admit-only-vlan-tagged",
+                    }
+                )
+        vlans: list[dict[str, Any]] = []
+        for vlan in spec.vlans:
+            tagged = ",".join(
+                sorted(
+                    p.name for p in spec.ports if p.mode == "trunk" and vlan.id in p.allowed_vlans
+                )
+            )
+            untagged = ",".join(
+                sorted(
+                    p.name for p in spec.ports if p.mode == "access" and p.access_vlan == vlan.id
+                )
+            )
+            rec: dict[str, Any] = {"bridge": "bridge0", "vlan-ids": str(vlan.id)}
+            if tagged:
+                rec["tagged"] = tagged
+            if untagged:
+                rec["untagged"] = untagged
+            vlans.append(rec)
+        return {
+            "/interface bridge": [
+                {"name": "bridge0", "vlan-filtering": True, "protocol-mode": "none"}
+            ],
+            "/interface bridge port": ports,
+            "/interface bridge vlan": vlans,
+        }
+
     addresses: list[dict[str, Any]] = [
         {"address": spec.loopback, "interface": "loopback0"},
     ]
@@ -50,7 +104,8 @@ def desired_records(spec: RouterSpec) -> dict[str, list[dict[str, Any]]]:
         {"area": "backbone", "interfaces": "loopback0", "passive": True},
     ]
     for iface in spec.interfaces:
-        addresses.append({"address": iface.address, "interface": iface.name})
+        if iface.address:
+            addresses.append({"address": iface.address, "interface": iface.name})
         tmpl: dict[str, Any] = {"area": "backbone", "interfaces": iface.name}
         if iface.ospf_network == "point-to-point":
             tmpl["type"] = "ptp"
@@ -73,7 +128,35 @@ def desired_records(spec: RouterSpec) -> dict[str, list[dict[str, Any]]]:
 
 def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
     if section == "/interface bridge":
-        return {"name": str(row.get("name", ""))}
+        rec: dict[str, Any] = {"name": str(row.get("name", ""))}
+        if row.get("vlan-filtering") in (True, "yes", "true"):
+            rec["vlan-filtering"] = True
+        if rec["name"] == "bridge0" and row.get("protocol-mode"):
+            rec["protocol-mode"] = str(row.get("protocol-mode"))
+        return rec
+    if section == "/interface bridge port":
+        return {
+            "bridge": str(row.get("bridge", "bridge0")),
+            "interface": str(row.get("interface", "")),
+            "pvid": str(row.get("pvid", "1")),
+            "frame-types": str(row.get("frame-types", "admit-all")),
+        }
+    if section == "/interface bridge vlan":
+        tagged = ",".join(
+            sorted(p.strip() for p in str(row.get("tagged", "")).split(",") if p.strip())
+        )
+        untagged = ",".join(
+            sorted(p.strip() for p in str(row.get("untagged", "")).split(",") if p.strip())
+        )
+        rec = {
+            "bridge": str(row.get("bridge", "bridge0")),
+            "vlan-ids": str(row.get("vlan-ids", "")),
+        }
+        if tagged:
+            rec["tagged"] = tagged
+        if untagged:
+            rec["untagged"] = untagged
+        return rec
     if section == "/ip address":
         return {
             "address": str(row.get("address", "")),
@@ -259,9 +342,10 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     routers = load_routers(Path(args.host_vars))
-    if args.router not in routers:
-        raise SystemExit(f"Unknown router '{args.router}'")
-    spec = routers[args.router]
+    switches = load_switches(Path(args.host_vars))
+    spec: RouterSpec | SwitchSpec | None = routers.get(args.router) or switches.get(args.router)
+    if spec is None:
+        raise SystemExit(f"Unknown device '{args.router}'")
     host, port, use_ssl = _resolve_target(args.router, args.host, args.inventory)
     username = os.environ.get("ROUTEROS_USER") or "admin"
     password = os.environ.get("ROUTEROS_PASSWORD", "admin")

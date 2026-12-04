@@ -4,10 +4,16 @@ import type {
   RouterInterfacesResponse,
   RouterNeighborsResponse,
   StateSnapshotEvent,
+  SwitchVlansResponse,
 } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
 import { TopologyGraph, type TopologySelection } from "../components/TopologyGraph";
-import { formatPlatformLabel, isRouterNode, isRouterToRouterLink } from "../lib/topologyGraph";
+import {
+  formatPlatformLabel,
+  isRouterNode,
+  isRouterToRouterLink,
+  isSwitchNode,
+} from "../lib/topologyGraph";
 
 interface TopologyPageProps {
   snapshot: StateSnapshotEvent | null;
@@ -21,6 +27,7 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
   const [selection, setSelection] = useState<TopologySelection>({ kind: "node", id: "r1" });
   const [routerIfaces, setRouterIfaces] = useState<RouterInterfacesResponse | null>(null);
   const [routerNeighbors, setRouterNeighbors] = useState<RouterNeighborsResponse | null>(null);
+  const [switchVlans, setSwitchVlans] = useState<SwitchVlansResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [linkActionBusy, setLinkActionBusy] = useState(false);
@@ -54,15 +61,43 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
     }
   }, []);
 
+  const loadSwitchDetails = useCallback(async (switchName: string) => {
+    setDetailLoading(true);
+    setDetailError(null);
+    try {
+      const res = await api.getSwitchVlans(switchName);
+      setSwitchVlans(res);
+    } catch (err) {
+      setDetailError(formatFriendlyApiError(err));
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (!selectedNode || !isRouterNode(selectedNode.name)) {
+    if (!selectedNode) {
       setRouterIfaces(null);
       setRouterNeighbors(null);
+      setSwitchVlans(null);
       setDetailError(null);
       return;
     }
-    void loadRouterDetails(selectedNode.name, selectedNode.state === "running");
-  }, [selectedNode, snapshot?.links, loadRouterDetails]);
+    if (isRouterNode(selectedNode.name, selectedNode.role)) {
+      setSwitchVlans(null);
+      void loadRouterDetails(selectedNode.name, selectedNode.state === "running");
+      return;
+    }
+    if (isSwitchNode(selectedNode.name, selectedNode.role)) {
+      setRouterIfaces(null);
+      setRouterNeighbors(null);
+      void loadSwitchDetails(selectedNode.name);
+      return;
+    }
+    setRouterIfaces(null);
+    setRouterNeighbors(null);
+    setSwitchVlans(null);
+    setDetailError(null);
+  }, [selectedNode, snapshot?.links, loadRouterDetails, loadSwitchDetails]);
 
   const handleLinkToggle = async (linkId: string, up: boolean) => {
     setLinkActionBusy(true);
@@ -181,7 +216,7 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
                 </div>
               </div>
 
-              {isRouterNode(selectedNode.name) ? (
+              {isRouterNode(selectedNode.name, selectedNode.role) ? (
                 <>
                   {detailError ? (
                     <div className="banner banner-error" role="alert">
@@ -214,7 +249,96 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
                                 <td>
                                   {iface.oper_up === null ? (
                                     <StatusBadge label="unknown" tone="neutral" />
-                                  ) : (
+                                  ) : isSwitchNode(selectedNode.name, selectedNode.role) ? (
+                <>
+                  {detailError ? (
+                    <div className="banner banner-error" role="alert">
+                      {detailError}
+                    </div>
+                  ) : null}
+                  {detailLoading && !switchVlans ? (
+                    <p className="empty-state">Loading switch VLANs...</p>
+                  ) : null}
+                  {switchVlans ? (
+                    <>
+                      <div>
+                        <h3 className="panel-title" style={{ marginBottom: 8 }}>
+                          VLANs ({switchVlans.switch})
+                        </h3>
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>VLAN</th>
+                                <th>Name</th>
+                                <th>Policy</th>
+                                <th>Tagged</th>
+                                <th>Untagged</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {switchVlans.vlans.map((vlan) => (
+                                <tr key={vlan.vlan_id}>
+                                  <td className="mono">{vlan.vlan_id}</td>
+                                  <td>{vlan.name || "-"}</td>
+                                  <td>
+                                    <StatusBadge
+                                      label={vlan.isolated ? "isolated" : "routed"}
+                                      tone={vlan.isolated ? "warning" : "success"}
+                                    />
+                                  </td>
+                                  <td className="mono">{vlan.tagged.join(", ") || "-"}</td>
+                                  <td className="mono">{vlan.untagged.join(", ") || "-"}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                      <div>
+                        <h3 className="panel-title" style={{ marginBottom: 8 }}>
+                          Switch Ports
+                        </h3>
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Port</th>
+                                <th>Mode</th>
+                                <th>VLANs</th>
+                                <th>State</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {switchVlans.ports.map((port) => (
+                                <tr key={port.name}>
+                                  <td className="mono">{port.name}</td>
+                                  <td className="mono">{port.mode}</td>
+                                  <td className="mono">
+                                    {port.mode === "access"
+                                      ? `VLAN ${port.access_vlan ?? "-"}`
+                                      : `Trunk ${port.allowed_vlans.join(",")}`}
+                                  </td>
+                                  <td>
+                                    {port.oper_up === null ? (
+                                      <StatusBadge label="unknown" tone="neutral" />
+                                    ) : (
+                                      <StatusBadge
+                                        label={port.oper_up ? "up" : "down"}
+                                        tone={port.oper_up ? "success" : "danger"}
+                                      />
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                </>
+              ) : (
                                     <StatusBadge
                                       label={iface.oper_up ? "up" : "down"}
                                       tone={iface.oper_up ? "success" : "danger"}
@@ -270,10 +394,188 @@ export function TopologyPage({ snapshot, loading, error, theme, onRefresh }: Top
                           </tbody>
                         </table>
                       </div>
-                    ) : (
+                    ) : isSwitchNode(selectedNode.name, selectedNode.role) ? (
+                <>
+                  {detailError ? (
+                    <div className="banner banner-error" role="alert">
+                      {detailError}
+                    </div>
+                  ) : null}
+                  {detailLoading && !switchVlans ? (
+                    <p className="empty-state">Loading switch VLANs...</p>
+                  ) : null}
+                  {switchVlans ? (
+                    <>
+                      <div>
+                        <h3 className="panel-title" style={{ marginBottom: 8 }}>
+                          VLANs ({switchVlans.switch})
+                        </h3>
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>VLAN</th>
+                                <th>Name</th>
+                                <th>Policy</th>
+                                <th>Tagged</th>
+                                <th>Untagged</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {switchVlans.vlans.map((vlan) => (
+                                <tr key={vlan.vlan_id}>
+                                  <td className="mono">{vlan.vlan_id}</td>
+                                  <td>{vlan.name || "-"}</td>
+                                  <td>
+                                    <StatusBadge
+                                      label={vlan.isolated ? "isolated" : "routed"}
+                                      tone={vlan.isolated ? "warning" : "success"}
+                                    />
+                                  </td>
+                                  <td className="mono">{vlan.tagged.join(", ") || "-"}</td>
+                                  <td className="mono">{vlan.untagged.join(", ") || "-"}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                      <div>
+                        <h3 className="panel-title" style={{ marginBottom: 8 }}>
+                          Switch Ports
+                        </h3>
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Port</th>
+                                <th>Mode</th>
+                                <th>VLANs</th>
+                                <th>State</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {switchVlans.ports.map((port) => (
+                                <tr key={port.name}>
+                                  <td className="mono">{port.name}</td>
+                                  <td className="mono">{port.mode}</td>
+                                  <td className="mono">
+                                    {port.mode === "access"
+                                      ? `VLAN ${port.access_vlan ?? "-"}`
+                                      : `Trunk ${port.allowed_vlans.join(",")}`}
+                                  </td>
+                                  <td>
+                                    {port.oper_up === null ? (
+                                      <StatusBadge label="unknown" tone="neutral" />
+                                    ) : (
+                                      <StatusBadge
+                                        label={port.oper_up ? "up" : "down"}
+                                        tone={port.oper_up ? "success" : "danger"}
+                                      />
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                </>
+              ) : (
                       <p className="empty-state">No OSPF neighbors reported.</p>
                     )}
                   </div>
+                </>
+              ) : isSwitchNode(selectedNode.name, selectedNode.role) ? (
+                <>
+                  {detailError ? (
+                    <div className="banner banner-error" role="alert">
+                      {detailError}
+                    </div>
+                  ) : null}
+                  {detailLoading && !switchVlans ? (
+                    <p className="empty-state">Loading switch VLANs...</p>
+                  ) : null}
+                  {switchVlans ? (
+                    <>
+                      <div>
+                        <h3 className="panel-title" style={{ marginBottom: 8 }}>
+                          VLANs ({switchVlans.switch})
+                        </h3>
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>VLAN</th>
+                                <th>Name</th>
+                                <th>Policy</th>
+                                <th>Tagged</th>
+                                <th>Untagged</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {switchVlans.vlans.map((vlan) => (
+                                <tr key={vlan.vlan_id}>
+                                  <td className="mono">{vlan.vlan_id}</td>
+                                  <td>{vlan.name || "-"}</td>
+                                  <td>
+                                    <StatusBadge
+                                      label={vlan.isolated ? "isolated" : "routed"}
+                                      tone={vlan.isolated ? "warning" : "success"}
+                                    />
+                                  </td>
+                                  <td className="mono">{vlan.tagged.join(", ") || "-"}</td>
+                                  <td className="mono">{vlan.untagged.join(", ") || "-"}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                      <div>
+                        <h3 className="panel-title" style={{ marginBottom: 8 }}>
+                          Switch Ports
+                        </h3>
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Port</th>
+                                <th>Mode</th>
+                                <th>VLANs</th>
+                                <th>State</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {switchVlans.ports.map((port) => (
+                                <tr key={port.name}>
+                                  <td className="mono">{port.name}</td>
+                                  <td className="mono">{port.mode}</td>
+                                  <td className="mono">
+                                    {port.mode === "access"
+                                      ? `VLAN ${port.access_vlan ?? "-"}`
+                                      : `Trunk ${port.allowed_vlans.join(",")}`}
+                                  </td>
+                                  <td>
+                                    {port.oper_up === null ? (
+                                      <StatusBadge label="unknown" tone="neutral" />
+                                    ) : (
+                                      <StatusBadge
+                                        label={port.oper_up ? "up" : "down"}
+                                        tone={port.oper_up ? "success" : "danger"}
+                                      />
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
                 </>
               ) : (
                 <div className="banner banner-info">

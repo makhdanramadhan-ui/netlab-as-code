@@ -131,8 +131,28 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
-      - name: Run routing tests
+      - name: Run routing and switching tests
         run: make test
+
+      - name: Negative VLAN test (wrong VLAN fails tests, then restored)
+        run: |
+          python3 -c '
+          from pathlib import Path
+          p = Path("inventory/host_vars/sw1.yml")
+          text = p.read_text(encoding="utf-8")
+          old = "name: ether4\n    mode: access\n    access_vlan: 10"
+          new = "name: ether4\n    mode: access\n    access_vlan: 20"
+          p.write_text(text.replace(old, new), encoding="utf-8")
+          '
+          make deploy
+          if uv run pytest tests/test_switching.py -k test_same_vlan_reachability_and_mac_table; then
+            echo "Expected broken VLAN membership to fail reachability test"
+            git checkout -- inventory/host_vars/sw1.yml
+            exit 1
+          fi
+          git checkout -- inventory/host_vars/sw1.yml
+          make deploy
+          uv run pytest tests/test_switching.py -v
 
       - name: Destroy containerlab topology
         if: always()
@@ -277,6 +297,55 @@ jobs:
           echo "$plan_after"
           echo "$plan_after" | grep -q "r3: no changes"
           make verify INVENTORY=/tmp/devices.yml
+
+      - name: Exercise switch device stage (plan, apply, verify, rollback)
+        run: |
+          cat > /tmp/switch-devices.yml <<EOF
+          ---
+          all:
+            children:
+              switches:
+                hosts:
+                  sw1:
+                    ansible_host: ${CHR_IP}
+                vars:
+                  ansible_connection: ansible.netcommon.network_cli
+                  ansible_network_os: community.routeros.routeros
+                  ansible_user: "{{ lookup('env', 'ROUTEROS_USER') | default('admin', true) }}"
+                  ansible_password: "{{ lookup('env', 'ROUTEROS_PASSWORD') }}"
+                  routeros_api_port: 8728
+                  routeros_api_ssl: false
+          EOF
+          set -o pipefail
+          make plan INVENTORY=/tmp/switch-devices.yml | tee /tmp/sw_plan_initial.out
+          grep -q "bridge0" /tmp/sw_plan_initial.out
+          make apply INVENTORY=/tmp/switch-devices.yml
+          sw_plan2=$(make plan INVENTORY=/tmp/switch-devices.yml)
+          echo "$sw_plan2"
+          echo "$sw_plan2" | grep -q "sw1: no changes"
+          sw_apply2=$(make apply INVENTORY=/tmp/switch-devices.yml)
+          echo "$sw_apply2"
+          if echo "$sw_apply2" | grep -Eq "changed=[1-9]"; then
+            echo "Second switch apply reported changes"
+            exit 1
+          fi
+          make verify INVENTORY=/tmp/switch-devices.yml
+          cat > inventory/host_vars/sw1.yml <<EOF
+          ---
+          role: switch
+          platform: routeros
+          vlans: []
+          interfaces: []
+          EOF
+          if make apply INVENTORY=/tmp/switch-devices.yml; then
+            echo "Expected broken switch apply to fail and roll back"
+            exit 1
+          fi
+          git checkout -- inventory/host_vars/sw1.yml
+          sw_plan_after=$(make plan INVENTORY=/tmp/switch-devices.yml)
+          echo "$sw_plan_after"
+          echo "$sw_plan_after" | grep -q "sw1: no changes"
+          make verify INVENTORY=/tmp/switch-devices.yml
 
       - name: Remove standalone RouterOS CHR device
         if: always()

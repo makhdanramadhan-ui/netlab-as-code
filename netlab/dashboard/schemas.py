@@ -23,6 +23,46 @@ class NodeStatus(BaseModel):
     state: str
     management_ip: str | None = None
     platform: str = "host"
+    role: Literal["router", "switch", "host"] = "host"
+    port_vlans: dict[str, str] = Field(default_factory=dict)
+
+
+class SwitchVlanOut(BaseModel):
+    vlan_id: int
+    name: str = ""
+    isolated: bool = False
+    bridge: str = "bridge0"
+    tagged: list[str] = Field(default_factory=list)
+    untagged: list[str] = Field(default_factory=list)
+
+
+class SwitchPortOut(BaseModel):
+    name: str
+    mode: str
+    access_vlan: int | None = None
+    allowed_vlans: list[int] = Field(default_factory=list)
+    admin_up: bool | None = None
+    oper_up: bool | None = None
+
+
+class SwitchVlansResponse(BaseModel):
+    switch: str
+    platform: str
+    vlans: list[SwitchVlanOut]
+    ports: list[SwitchPortOut]
+
+
+class SwitchMacOut(BaseModel):
+    mac_address: str
+    vlan_id: int
+    interface: str
+    dynamic: bool
+    local: bool
+
+
+class SwitchMacTableResponse(BaseModel):
+    switch: str
+    entries: list[SwitchMacOut]
 
 
 class LinkEndpoint(BaseModel):

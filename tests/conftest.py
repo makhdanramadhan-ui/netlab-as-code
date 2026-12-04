@@ -8,10 +8,12 @@ import pytest
 from netlab import (
     ExpectedAdjacency,
     RouterSpec,
+    SwitchSpec,
     expected_adjacencies,
     get_ospf_neighbors,
     load_inventory_hosts,
     load_routers,
+    load_switches,
     set_link_state,
 )
 
@@ -38,6 +40,19 @@ def routers() -> dict[str, RouterSpec]:
         return all_routers
     inv_hosts = load_inventory_hosts(inv_path)
     return {name: spec for name, spec in all_routers.items() if name in inv_hosts}
+
+
+@pytest.fixture(scope="session")
+def switches() -> dict[str, SwitchSpec]:
+    all_switches = load_switches()
+    inv_env = os.environ.get("NETLAB_INVENTORY")
+    if not inv_env:
+        return all_switches
+    inv_path = Path(inv_env)
+    if not inv_path.exists():
+        return all_switches
+    inv_hosts = load_inventory_hosts(inv_path)
+    return {name: spec for name, spec in all_switches.items() if name in inv_hosts}
 
 
 @pytest.fixture(scope="session")

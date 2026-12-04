@@ -4,10 +4,20 @@ from pathlib import Path
 
 import yaml
 
-from netlab.models import ExpectedAdjacency, InterfaceSpec, RouterSpec
+from netlab.models import (
+    ExpectedAdjacency,
+    InterfaceSpec,
+    RouterSpec,
+    SubinterfaceSpec,
+    SwitchPortSpec,
+    SwitchSpec,
+    VlanSpec,
+)
 
 DEFAULT_INVENTORY_DIR = Path(__file__).resolve().parent.parent / "inventory" / "host_vars"
 VALID_PLATFORMS = {"frr", "routeros"}
+VALID_ROLES = {"router", "switch"}
+VALID_PORT_MODES = {"access", "trunk"}
 
 
 @dataclass(frozen=True)
@@ -22,16 +32,32 @@ def load_routers(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, Route
     routers: dict[str, RouterSpec] = {}
     for path in sorted(host_vars_dir.glob("*.yml")):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        role = str(data.get("role", "router"))
+        if role not in VALID_ROLES:
+            raise ValueError(f"Unsupported role '{role}' in {path}")
+        if role != "router":
+            continue
         platform = str(data.get("platform", "frr"))
         if platform not in VALID_PLATFORMS:
             raise ValueError(f"Unsupported platform '{platform}' in {path}")
         interfaces = tuple(
             InterfaceSpec(
                 name=item["name"],
-                address=item["address"],
+                address=item.get("address"),
                 ospf_network=item.get("ospf_network"),
                 ospf_cost=item.get("ospf_cost"),
                 passive=bool(item.get("passive", False)),
+                trunk_vlans=tuple(int(v) for v in item.get("trunk_vlans", [])),
+                subinterfaces=tuple(
+                    SubinterfaceSpec(
+                        vlan_id=int(sub["vlan_id"]),
+                        address=str(sub["address"]),
+                        name=str(sub.get("name", "")),
+                        passive=bool(sub.get("passive", True)),
+                        isolated=bool(sub.get("isolated", False)),
+                    )
+                    for sub in item.get("subinterfaces", [])
+                ),
             )
             for item in data.get("interfaces", [])
         )
@@ -41,8 +67,54 @@ def load_routers(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, Route
             loopback=data["loopback"],
             interfaces=interfaces,
             platform=platform,
+            role=role,
         )
     return routers
+
+
+def load_switches(host_vars_dir: Path = DEFAULT_INVENTORY_DIR) -> dict[str, SwitchSpec]:
+    switches: dict[str, SwitchSpec] = {}
+    for path in sorted(host_vars_dir.glob("*.yml")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        role = str(data.get("role", "router"))
+        if role not in VALID_ROLES:
+            raise ValueError(f"Unsupported role '{role}' in {path}")
+        if role != "switch":
+            continue
+        platform = str(data.get("platform", "routeros"))
+        if platform not in VALID_PLATFORMS:
+            raise ValueError(f"Unsupported platform '{platform}' in {path}")
+        vlans = tuple(
+            VlanSpec(
+                id=int(v["id"]),
+                name=str(v["name"]),
+                isolated=bool(v.get("isolated", False)),
+            )
+            for v in data.get("vlans", [])
+        )
+        ports: list[SwitchPortSpec] = []
+        for item in data.get("interfaces", []):
+            mode = str(item.get("mode", "access"))
+            if mode not in VALID_PORT_MODES:
+                raise ValueError(f"Unsupported switch port mode '{mode}' in {path}")
+            ports.append(
+                SwitchPortSpec(
+                    name=str(item["name"]),
+                    mode=mode,
+                    access_vlan=int(item["access_vlan"])
+                    if item.get("access_vlan") is not None
+                    else None,
+                    allowed_vlans=tuple(int(v) for v in item.get("allowed_vlans", [])),
+                )
+            )
+        switches[path.stem] = SwitchSpec(
+            name=path.stem,
+            platform=platform,
+            vlans=vlans,
+            ports=tuple(ports),
+            role=role,
+        )
+    return switches
 
 
 def load_inventory_hosts(inventory_path: Path) -> dict[str, InventoryHost]:
@@ -81,7 +153,7 @@ def expected_adjacencies(routers: dict[str, RouterSpec]) -> list[ExpectedAdjacen
     by_network: dict[str, list[tuple[str, str, str, str]]] = {}
     for router in routers.values():
         for iface in router.interfaces:
-            if iface.passive:
+            if iface.passive or not iface.address:
                 continue
             parsed = ip_interface(iface.address)
             net_key = str(parsed.network)
@@ -123,6 +195,9 @@ def expected_lans(routers: dict[str, RouterSpec]) -> list[str]:
     lans: list[str] = []
     for router in routers.values():
         for iface in router.interfaces:
-            if iface.passive:
+            if iface.passive and iface.address:
                 lans.append(str(ip_interface(iface.address).network))
+            for sub in iface.subinterfaces:
+                if sub.passive and not sub.isolated:
+                    lans.append(str(ip_interface(sub.address).network))
     return sorted(set(lans))

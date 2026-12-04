@@ -9,7 +9,7 @@ from librouteros.api import Api
 from librouteros.exceptions import LibRouterosError
 
 from netlab.drivers.base import DriverError
-from netlab.models import InterfaceState, NextHop, OspfNeighbor, RouteEntry
+from netlab.models import InterfaceState, MacEntry, NextHop, OspfNeighbor, RouteEntry, VlanEntry
 
 
 def _parse_gateway(raw_gw: str, active: bool) -> tuple[NextHop, ...]:
@@ -197,3 +197,51 @@ class RouterOSDriver:
             if target is None or ".id" not in target:
                 raise DriverError(f"Interface '{interface}' not found on {self._host}")
             iface_path.update(**{".id": target[".id"], "disabled": not up})
+
+    def get_vlans(self) -> list[VlanEntry]:
+        with self._api() as api:
+            rows = list(api.path("/interface/bridge/vlan"))
+        vlans: list[VlanEntry] = []
+        for row in rows:
+            if row.get("disabled"):
+                continue
+            bridge = str(row.get("bridge", ""))
+            raw_ids = str(row.get("vlan-ids", ""))
+            tagged_raw = str(row.get("tagged") or row.get("current-tagged") or "")
+            untagged_raw = str(row.get("untagged") or row.get("current-untagged") or "")
+            tagged = tuple(p.strip() for p in tagged_raw.split(",") if p.strip())
+            untagged = tuple(p.strip() for p in untagged_raw.split(",") if p.strip())
+            for part in raw_ids.split(","):
+                part_s = part.strip()
+                if not part_s.isdigit():
+                    continue
+                vlans.append(
+                    VlanEntry(
+                        vlan_id=int(part_s),
+                        bridge=bridge,
+                        tagged=tagged,
+                        untagged=untagged,
+                    )
+                )
+        return sorted(vlans, key=lambda v: v.vlan_id)
+
+    def get_mac_table(self) -> list[MacEntry]:
+        with self._api() as api:
+            rows = list(api.path("/interface/bridge/host"))
+        entries: list[MacEntry] = []
+        for row in rows:
+            mac = str(row.get("mac-address", ""))
+            if not mac:
+                continue
+            vid_raw = str(row.get("vid", "1")).strip()
+            vid = int(vid_raw) if vid_raw.isdigit() else 1
+            entries.append(
+                MacEntry(
+                    mac_address=mac,
+                    vlan_id=vid,
+                    interface=str(row.get("on-interface", "")),
+                    dynamic=bool(row.get("dynamic", False)),
+                    local=bool(row.get("local", False)),
+                )
+            )
+        return entries

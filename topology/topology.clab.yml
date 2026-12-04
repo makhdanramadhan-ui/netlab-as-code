@@ -25,6 +25,9 @@ topology:
         - daemons:/etc/frr/daemons:ro
       exec:
         - ip link set eth2 mtu 1500
+    sw1:
+      kind: mikrotik_ros
+      image: vrnetlab/mikrotik_routeros:7.18.2
     h1:
       kind: linux
       image: ghcr.io/hellt/network-multitool:latest@sha256:a8d96c19e593e227d7b16d320a04256ba00434028f0adb9f7da206bf098c7140
@@ -37,11 +40,33 @@ topology:
       exec:
         - ip addr add 10.1.4.10/24 dev eth1
         - ip route replace default via 10.1.4.1
+    h3:
+      kind: linux
+      image: ghcr.io/hellt/network-multitool:latest@sha256:a8d96c19e593e227d7b16d320a04256ba00434028f0adb9f7da206bf098c7140
+      exec:
+        - ip addr add 10.1.1.11/24 dev eth1
+        - ip route replace default via 10.1.1.1
+    h4:
+      kind: linux
+      image: ghcr.io/hellt/network-multitool:latest@sha256:a8d96c19e593e227d7b16d320a04256ba00434028f0adb9f7da206bf098c7140
+      exec:
+        - ip addr add 10.1.20.10/24 dev eth1
+        - ip route replace default via 10.1.20.1
+    h5:
+      kind: linux
+      image: ghcr.io/hellt/network-multitool:latest@sha256:a8d96c19e593e227d7b16d320a04256ba00434028f0adb9f7da206bf098c7140
+      exec:
+        - ip addr add 10.1.30.10/24 dev eth1
+        - ip route replace default via 10.1.30.1
 
   links:
     - endpoints: ["r1:eth1", "r2:eth1"]
     - endpoints: ["r2:eth2", "r4:eth1"]
     - endpoints: ["r1:eth2", "r3:ether2"]
     - endpoints: ["r3:ether3", "r4:eth2"]
-    - endpoints: ["r1:eth3", "h1:eth1"]
+    - endpoints: ["r1:eth3", "sw1:ether2"]
+    - endpoints: ["sw1:ether3", "h1:eth1"]
+    - endpoints: ["sw1:ether4", "h3:eth1"]
+    - endpoints: ["sw1:ether5", "h4:eth1"]
+    - endpoints: ["sw1:ether6", "h5:eth1"]
     - endpoints: ["r4:eth3", "h2:eth1"]
