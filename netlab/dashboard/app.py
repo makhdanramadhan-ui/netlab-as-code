@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from netlab.dashboard.db import DEFAULT_DB_PATH, DashboardDB
 from netlab.dashboard.errors import register_error_handlers
 from netlab.dashboard.jobs import JobManager, ProcessRunner
-from netlab.dashboard.routers import chaos, jobs, lab, tests, ws
+from netlab.dashboard.routers import chaos, jobs, lab, policy, tests, ws
 from netlab.dashboard.topology import LabGateway, LiveLabGateway
 
 DEFAULT_STATIC_DIR = Path(__file__).resolve().parent.parent.parent / "web" / "dist"
@@ -46,6 +46,7 @@ def create_app(
     )
     register_error_handlers(application)
     application.include_router(lab.router)
+    application.include_router(policy.router)
     application.include_router(tests.router)
     application.include_router(jobs.router)
     application.include_router(chaos.router)

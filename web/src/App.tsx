@@ -3,15 +3,17 @@ import { StatusBadge } from "./components/StatusBadge";
 import { useLabState } from "./hooks/useLabState";
 import { ChaosPage } from "./pages/ChaosPage";
 import { ControlPage } from "./pages/ControlPage";
+import { PolicyPage } from "./pages/PolicyPage";
 import { RoutingPage } from "./pages/RoutingPage";
 import { TestsPage } from "./pages/TestsPage";
 import { TopologyPage } from "./pages/TopologyPage";
 
-type PageRoute = "/" | "/routing" | "/tests" | "/control" | "/chaos";
+type PageRoute = "/" | "/routing" | "/policy" | "/tests" | "/control" | "/chaos";
 
 const NAV_ITEMS: Array<{ path: PageRoute; label: string }> = [
   { path: "/", label: "Topology" },
   { path: "/routing", label: "Routing" },
+  { path: "/policy", label: "Policy" },
   { path: "/tests", label: "Tests" },
   { path: "/control", label: "Control" },
   { path: "/chaos", label: "Chaos" },
@@ -20,6 +22,7 @@ const NAV_ITEMS: Array<{ path: PageRoute; label: string }> = [
 function normalizeRoute(pathname: string): PageRoute {
   if (
     pathname === "/routing" ||
+    pathname === "/policy" ||
     pathname === "/tests" ||
     pathname === "/control" ||
     pathname === "/chaos"
@@ -107,6 +110,7 @@ export function App() {
           />
         ) : null}
         {route === "/routing" ? <RoutingPage snapshot={snapshot} /> : null}
+        {route === "/policy" ? <PolicyPage /> : null}
         {route === "/tests" ? <TestsPage /> : null}
         {route === "/control" ? <ControlPage snapshot={snapshot} onRefresh={refresh} /> : null}
         {route === "/chaos" ? (

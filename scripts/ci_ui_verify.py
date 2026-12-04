@@ -116,8 +116,15 @@ def main() -> int:
             page.get_by_role("button", name="Running tests...", exact=True).wait_for(timeout=10000)
             page.get_by_role("button", name="Run tests", exact=True).wait_for(timeout=120000)
             page.get_by_text("succeeded", exact=True).first.wait_for(timeout=10000)
-            page.get_by_text("10/10 passed").first.wait_for(timeout=15000)
+            page.get_by_text("15/15 passed").first.wait_for(timeout=15000)
             page.screenshot(path=str(ARTIFACTS_DIR / "tests-1440x900.png"), full_page=True)
+
+            page.get_by_role("link", name="Policy", exact=True).click()
+            page.get_by_role("heading", name="Policy", exact=True).wait_for(timeout=10000)
+            page.get_by_text("allow-users-to-servers-http").first.wait_for(timeout=10000)
+            page.get_by_text("deny-users-to-servers-ssh").first.wait_for(timeout=10000)
+            page.get_by_text("passed").first.wait_for(timeout=10000)
+            page.screenshot(path=str(ARTIFACTS_DIR / "policy-1440x900.png"), full_page=True)
 
             page.get_by_role("link", name="Control", exact=True).click()
             page.get_by_role("heading", name="Control", exact=True).wait_for(timeout=10000)

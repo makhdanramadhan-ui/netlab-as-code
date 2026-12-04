@@ -242,3 +242,32 @@ class StateSnapshotEvent(BaseModel):
     nodes: list[NodeStatus]
     links: list[LinkStatus]
     neighbors: list[RouterNeighborSummary]
+
+
+class FirewallDefaultPolicyOut(BaseModel):
+    input: str
+    forward: str
+    established_related: bool
+
+
+class PolicyRuleOut(BaseModel):
+    order: int
+    id: str
+    chain: str
+    src_zone: str
+    dst_zone: str
+    protocol: str
+    port: str | None = None
+    action: str
+    description: str = ""
+    test_name: str
+    test_outcome: Literal["passed", "failed", "skipped", "error", "not_run"]
+    observed_outcome: str
+
+
+class PolicyResponse(BaseModel):
+    default_policy: FirewallDefaultPolicyOut
+    admin_hosts: list[str]
+    latest_run_id: str | None = None
+    latest_run_at: str | None = None
+    rules: list[PolicyRuleOut]

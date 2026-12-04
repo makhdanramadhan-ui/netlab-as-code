@@ -5,6 +5,12 @@ import sys
 import time
 from pathlib import Path
 
+from netlab.firewall import (
+    DEFAULT_FIREWALL_FILE,
+    LockoutError,
+    load_firewall_policy,
+    validate_no_lockout,
+)
 from netlab.inventory import load_inventory_hosts, load_routers, load_switches
 
 
@@ -24,6 +30,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--inventory", required=True)
     args = parser.parse_args(argv)
+
+    if DEFAULT_FIREWALL_FILE.exists():
+        try:
+            validate_no_lockout(load_firewall_policy(DEFAULT_FIREWALL_FILE))
+        except LockoutError as exc:
+            print(f"LOCKOUT PROTECTION: {exc}", file=sys.stderr)
+            return 1
 
     start_ts = time.time()
     inv_hosts = load_inventory_hosts(Path(args.inventory))

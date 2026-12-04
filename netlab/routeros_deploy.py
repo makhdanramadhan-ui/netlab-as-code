@@ -11,6 +11,13 @@ from typing import Any
 from librouteros import connect
 from librouteros.api import Api
 
+from netlab.firewall import (
+    DEFAULT_FIREWALL_FILE,
+    LockoutError,
+    load_firewall_policy,
+    render_routeros_firewall,
+    validate_no_lockout,
+)
 from netlab.inventory import (
     DEFAULT_INVENTORY_DIR,
     load_inventory_hosts,
@@ -28,6 +35,7 @@ SECTIONS_ORDER = (
     "/routing ospf instance",
     "/routing ospf area",
     "/routing ospf interface-template",
+    "/ip firewall filter",
 )
 
 
@@ -115,7 +123,7 @@ def desired_records(spec: RouterSpec | SwitchSpec) -> dict[str, list[dict[str, A
             tmpl["passive"] = True
         templates.append(tmpl)
 
-    return {
+    records: dict[str, list[dict[str, Any]]] = {
         "/interface bridge": [{"name": "loopback0"}],
         "/ip address": addresses,
         "/routing ospf instance": [
@@ -124,6 +132,12 @@ def desired_records(spec: RouterSpec | SwitchSpec) -> dict[str, list[dict[str, A
         "/routing ospf area": [{"name": "backbone", "area-id": "0.0.0.0", "instance": "default"}],
         "/routing ospf interface-template": templates,
     }
+    if DEFAULT_FIREWALL_FILE.exists():
+        policy = load_firewall_policy(DEFAULT_FIREWALL_FILE)
+        fw_rules = render_routeros_firewall(policy, spec)
+        if fw_rules:
+            records["/ip firewall filter"] = fw_rules
+    return records
 
 
 def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
@@ -186,6 +200,24 @@ def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
         elif row.get("cost") is not None and str(row.get("cost", "")) != "":
             rec["cost"] = int(row["cost"])
         return rec
+    if section == "/ip firewall filter":
+        rec = {
+            "chain": str(row.get("chain", "")),
+            "action": str(row.get("action", "")),
+        }
+        for key in (
+            "connection-state",
+            "in-interface",
+            "out-interface",
+            "src-address",
+            "dst-address",
+            "protocol",
+            "dst-port",
+        ):
+            val = row.get(key)
+            if val is not None and str(val) != "":
+                rec[key] = str(val)
+        return rec
     return {}
 
 
@@ -206,7 +238,10 @@ def format_records(records: dict[str, list[dict[str, Any]]]) -> list[str]:
                 else:
                     parts.append(f"{k}={v}")
             rendered_items.append("add " + " ".join(parts) + f' comment="{MANAGED_COMMENT}"')
-        lines.extend(sorted(rendered_items))
+        if section == "/ip firewall filter":
+            lines.extend(rendered_items)
+        else:
+            lines.extend(sorted(rendered_items))
     return lines
 
 
@@ -254,6 +289,13 @@ def apply_records(api: Api, desired: dict[str, list[dict[str, Any]]]) -> bool:
     for section in reversed(SECTIONS_ORDER):
         path = api.path(_api_path(section))
         desired_items = desired.get(section, [])
+        if section == "/ip firewall filter":
+            cur_fw = current.get(section, [])
+            if cur_fw != desired_items:
+                for row in raw_by_section.get(section, []):
+                    if ".id" in row:
+                        path.remove(str(row[".id"]))
+            continue
         for row in raw_by_section.get(section, []):
             norm = _normalize_record(section, row)
             if norm not in desired_items and ".id" in row:
@@ -263,6 +305,11 @@ def apply_records(api: Api, desired: dict[str, list[dict[str, Any]]]) -> bool:
     for section in SECTIONS_ORDER:
         path = api.path(_api_path(section))
         existing = current.get(section, [])
+        if section == "/ip firewall filter":
+            if existing != desired.get(section, []):
+                for item in desired.get(section, []):
+                    path.add(**item, comment=MANAGED_COMMENT)
+            continue
         for item in desired.get(section, []):
             if item not in existing:
                 path.add(**item, comment=MANAGED_COMMENT)
@@ -346,6 +393,12 @@ def main(argv: list[str] | None = None) -> int:
     spec: RouterSpec | SwitchSpec | None = routers.get(args.router) or switches.get(args.router)
     if spec is None:
         raise SystemExit(f"Unknown device '{args.router}'")
+    if args.command == "apply" and isinstance(spec, RouterSpec) and DEFAULT_FIREWALL_FILE.exists():
+        try:
+            validate_no_lockout(load_firewall_policy(DEFAULT_FIREWALL_FILE))
+        except LockoutError as exc:
+            print(f"LOCKOUT PROTECTION: {exc}", file=sys.stderr)
+            return 1
     host, port, use_ssl = _resolve_target(args.router, args.host, args.inventory)
     username = os.environ.get("ROUTEROS_USER") or "admin"
     password = os.environ.get("ROUTEROS_PASSWORD", "admin")

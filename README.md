@@ -97,6 +97,16 @@ Layer 2 intent is defined in `inventory/host_vars/sw1.yml` (`role: switch`, `vla
 - **Routed vs. isolated VLANs**: VLAN 10 (`users`) and VLAN 20 (`servers`) are advertised into OSPF as passive subinterfaces on `r1` and route between each other and `h2`. VLAN 30 (`isolated`) has an `r1` gateway (`10.1.30.1/24`) for local reachability but is omitted from OSPF and blocked from forwarding by Linux `ip rule` `prohibit` policies on `r1`.
 - **Device stage**: `make plan`, `make apply` (with pre-apply backup and automatic rollback), and `make verify` work identically for switches via `inventory/hosts.yml` or a device inventory.
 
+## Firewall Policy
+
+Vendor-neutral firewall intent lives in `inventory/firewall.yml`:
+
+- **Zones and admin hosts**: `zones` map logical names (`users`, `servers`, `isolated`, `remote`, `core`, `mgmt`) to router interfaces and subnets; `admin_hosts` and `management_ports` define allowed management sources (`172.20.20.1/32`, `172.17.0.1/32` on TCP `22`, `8728`, `8729`).
+- **Ordered rules and default policy**: `rules` are evaluated top-down (`chain`, `src_zone`, `dst_zone`, `protocol`, `port`, `action`), with `default_policy` set to `drop` on `input` and `forward` and `established_related: true` for stateful return traffic.
+- **Rendered targets**: `netlab.firewall` renders `table inet netlab` (`nftables`) for FRR/Linux routers (`r1`, `r2`, `r4`) and ordered `/ip firewall filter` rules via `netlab.routeros_deploy` for MikroTik RouterOS (`r3`). `make plan` prints per-rule diffs for both targets, and `make apply` backups/rollbacks include `/ip firewall filter`.
+- **Live verification (`tests/test_firewall.py`)**: `h4` in the `servers` VLAN (`10.1.20.10`) listens on `80/tcp` and `22/tcp`. Tests open real TCP/UDP sockets to prove `users` (`h1`, `h3`) reach `h4:80/tcp` with return traffic, `users` to `h4:22/tcp` times out (distinguished from `ConnectionRefusedError` on a closed port), unlisted ports and unsolicited `h4 -> h1` connections time out under default deny, and non-admin hosts are blocked from router management ports.
+- **Lockout protection**: `validate_no_lockout` checks ordered `input` rules before `make apply` or `netlab.routeros_deploy apply` touches a device and refuses any change that would block `admin_hosts` on `management_ports`. CI verifies this with a negative lockout test against RouterOS CHR.
+
 ## Deploying to real routers
 
 After verifying intent in the emulated lab, deploy the same `inventory/host_vars/*.yml` definitions to MikroTik RouterOS devices over their management IP:
@@ -149,7 +159,8 @@ Pages:
 
 - **Topology**: Live Cytoscape graph of `r1`-`r4`, `sw1`, and `h1`-`h5` updated via `WS /ws/state` with node role/platform badges and port VLAN edge labels. Selecting a router shows interfaces and OSPF neighbors; selecting `sw1` shows bridge VLANs and port memberships; selecting a router-to-router link lets you toggle its state.
 - **Routing**: Router selector showing live OSPF neighbor adjacencies and the routing table, plus a switch VLAN and MAC table view (`GET /api/switches/{name}/vlans` and `GET /api/switches/{name}/mac-table`).
-- **Tests**: Runs `pytest` on `tests/test_routing.py` and `tests/test_switching.py`, streams live output over `WS /ws/jobs/{id}`, shows per-test pass/fail results, and lists persisted run history.
+- **Policy**: Displays the default policy, `admin_hosts`, ordered firewall rules, and the latest per-rule test result and observed outcome (`GET /api/policy`).
+- **Tests**: Runs `pytest` on `tests/test_routing.py`, `tests/test_switching.py`, and `tests/test_firewall.py`, streams live output over `WS /ws/jobs/{id}`, shows per-test pass/fail results, and lists persisted run history.
 - **Control**: Runs `make up`, `make deploy`, and `make down` with live job output and conflict protection when another lab operation is active.
 - **Chaos**: Measures OSPF failover convergence time for a link on the active `h1` to `h2` path, compares old and new paths, displays live link state changes, and records run history.
 

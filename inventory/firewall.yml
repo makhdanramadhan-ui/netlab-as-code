@@ -1,0 +1,159 @@
+---
+zones:
+  users:
+    subnets:
+      - 10.1.1.0/24
+    interfaces:
+      r1: [eth3.10]
+  servers:
+    subnets:
+      - 10.1.20.0/24
+    interfaces:
+      r1: [eth3.20]
+  isolated:
+    subnets:
+      - 10.1.30.0/24
+    interfaces:
+      r1: [eth3.30]
+  remote:
+    subnets:
+      - 10.1.4.0/24
+    interfaces:
+      r4: [eth3]
+  core:
+    interfaces:
+      r1: [eth1, eth2]
+      r2: [eth1, eth2]
+      r3: [ether2, ether3]
+      r4: [eth1, eth2]
+  mgmt:
+    interfaces:
+      r1: [eth0]
+      r2: [eth0]
+      r3: [ether1]
+      r4: [eth0]
+
+admin_hosts:
+  - 172.20.20.1/32
+  - 172.17.0.1/32
+
+management_ports:
+  - protocol: tcp
+    port: "22"
+  - protocol: tcp
+    port: "8728"
+  - protocol: tcp
+    port: "8729"
+
+default_policy:
+  input: drop
+  forward: drop
+  established_related: true
+
+rules:
+  - id: allow-mgmt-admin-ssh
+    chain: input
+    src_zone: mgmt
+    src_addrs:
+      - 172.20.20.1/32
+      - 172.17.0.1/32
+    dst_zone: self
+    protocol: tcp
+    port: "22"
+    action: accept
+    description: Allow SSH management from defined admin hosts
+
+  - id: allow-mgmt-admin-ros-api
+    chain: input
+    src_zone: mgmt
+    src_addrs:
+      - 172.20.20.1/32
+      - 172.17.0.1/32
+    dst_zone: self
+    protocol: tcp
+    port: "8728-8729"
+    action: accept
+    description: Allow RouterOS API management from defined admin hosts
+
+  - id: allow-core-ospf
+    chain: input
+    src_zone: core
+    dst_zone: self
+    protocol: ospf
+    action: accept
+    description: Allow OSPF on core router-to-router links
+
+  - id: allow-internal-icmp
+    chain: input
+    src_zone: any
+    dst_zone: self
+    protocol: icmp
+    action: accept
+    description: Allow ICMP echo to router interfaces
+
+  - id: allow-users-to-servers-http
+    chain: forward
+    src_zone: users
+    dst_zone: servers
+    protocol: tcp
+    port: "80"
+    action: accept
+    description: Allow users VLAN to reach web servers on 80/tcp
+
+  - id: deny-users-to-servers-ssh
+    chain: forward
+    src_zone: users
+    dst_zone: servers
+    protocol: tcp
+    port: "22"
+    action: drop
+    description: Deny users VLAN from reaching SSH on 22/tcp
+
+  - id: allow-users-to-remote-icmp
+    chain: forward
+    src_zone: users
+    dst_zone: remote
+    protocol: icmp
+    action: accept
+    description: Allow users VLAN ICMP to remote LAN
+
+  - id: allow-users-to-remote-traceroute
+    chain: forward
+    src_zone: users
+    dst_zone: remote
+    protocol: udp
+    port: "33434-33534"
+    action: accept
+    description: Allow users VLAN traceroute UDP probes to remote LAN
+
+  - id: allow-servers-to-remote-icmp
+    chain: forward
+    src_zone: servers
+    dst_zone: remote
+    protocol: icmp
+    action: accept
+    description: Allow servers VLAN ICMP to remote LAN
+
+  - id: allow-core-to-core
+    chain: forward
+    src_zone: core
+    dst_zone: core
+    protocol: any
+    action: accept
+    description: Allow transit forwarding between core links
+
+  - id: allow-core-to-remote
+    chain: forward
+    src_zone: core
+    dst_zone: remote
+    protocol: any
+    action: accept
+    description: Allow transit forwarding from core to remote LAN
+
+  - id: allow-remote-to-core
+    chain: forward
+    src_zone: remote
+    dst_zone: core
+    protocol: any
+    action: accept
+    description: Allow transit forwarding from remote LAN to core

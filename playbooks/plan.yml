@@ -17,6 +17,7 @@
     build_dir: "{{ (playbook_dir + '/../.build') | realpath }}"
     frr_conf: "{{ build_dir }}/{{ inventory_hostname }}.frr.conf"
     frr_template: "{{ (playbook_dir + '/../templates/frr.conf.j2') | realpath }}"
+    nft_conf: "{{ build_dir }}/{{ inventory_hostname }}.nft"
     ros_conf: "{{ build_dir }}/{{ inventory_hostname }}.routeros.rsc"
     ros_template: "{{ (playbook_dir + '/../templates/routeros.rsc.j2') | realpath }}"
     container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
@@ -46,6 +47,40 @@
       ansible.builtin.debug:
         msg: "{{ frr_diff.stdout_lines if frr_diff.stdout_lines else ['No changes on ' + inventory_hostname] }}"
       when: (platform | default('frr')) == 'frr'
+
+    - name: Render nftables firewall configuration locally
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.firewall render-nft
+          --router {{ inventory_hostname }}
+          --out {{ nft_conf }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      delegate_to: localhost
+      changed_when: false
+      when:
+        - (platform | default('frr')) == 'frr'
+        - (role | default('router')) == 'router'
+
+    - name: Diff rendered nftables firewall against container
+      ansible.builtin.command:
+        cmd: >-
+          sh -c '(docker exec {{ container_name }} cat /etc/nftables.d/netlab.nft 2>/dev/null || true)
+          | diff -u - {{ nft_conf }} || true'
+      register: nft_diff
+      delegate_to: localhost
+      changed_when: false
+      when:
+        - (platform | default('frr')) == 'frr'
+        - (role | default('router')) == 'router'
+
+    - name: Show nftables firewall plan diff
+      ansible.builtin.debug:
+        msg: "{{ nft_diff.stdout_lines if nft_diff.stdout_lines else ['No firewall changes on ' + inventory_hostname] }}"
+      when:
+        - (platform | default('frr')) == 'frr'
+        - (role | default('router')) == 'router'
 
     - name: Render RouterOS configuration locally
       ansible.builtin.template:

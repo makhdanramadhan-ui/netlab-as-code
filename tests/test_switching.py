@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from netlab import (
@@ -17,6 +19,20 @@ H2_IP = "10.1.4.10"
 H3_IP = "10.1.1.11"
 H4_IP = "10.1.20.10"
 H5_IP = "10.1.30.10"
+
+
+def _tcp_open(container: str, host: str, port: int) -> bool:
+    script = (
+        "import socket, sys\n"
+        "with socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=2):\n"
+        "    pass\n"
+    )
+    res = subprocess.run(
+        ["docker", "exec", f"clab-netlab-{container}", "python3", "-c", script, host, str(port)],
+        capture_output=True,
+        check=False,
+    )
+    return res.returncode == 0
 
 
 def test_switch_vlan_membership(switches: dict[str, SwitchSpec]) -> None:
@@ -61,9 +77,9 @@ def test_same_vlan_reachability_and_mac_table(has_lab_hosts: bool) -> None:
 def test_routed_inter_vlan_reachability(has_lab_hosts: bool) -> None:
     if not has_lab_hosts:
         pytest.skip("Lab host containers not present in device inventory")
-    assert wait_until(lambda: ping("h1", H4_IP, count=2, timeout=2), timeout=20.0)
+    assert wait_until(lambda: _tcp_open("h1", H4_IP, 80), timeout=20.0)
     assert wait_until(lambda: ping("h4", H2_IP, count=2, timeout=2), timeout=20.0)
-    trace = traceroute("h1", H4_IP)
+    trace = traceroute("h1", H2_IP)
     assert VLAN10_GW in trace
 
 

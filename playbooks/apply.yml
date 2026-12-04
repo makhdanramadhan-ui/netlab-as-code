@@ -29,6 +29,7 @@
     backups_dir: "{{ (playbook_dir + '/../backups') | realpath }}"
     frr_conf: "{{ build_dir }}/{{ inventory_hostname }}.frr.conf"
     frr_template: "{{ (playbook_dir + '/../templates/frr.conf.j2') | realpath }}"
+    nft_conf: "{{ build_dir }}/{{ inventory_hostname }}.nft"
     ros_conf: "{{ build_dir }}/{{ inventory_hostname }}.routeros.rsc"
     ros_template: "{{ (playbook_dir + '/../templates/routeros.rsc.j2') | realpath }}"
     container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
@@ -82,6 +83,84 @@
       when:
         - (platform | default('frr')) == 'frr'
         - remote_sha.rc != 0 or (remote_sha.stdout.split()[0] | default('')) != local_stat.stat.checksum
+      changed_when: true
+
+    - name: Validate firewall policy against management lockout
+      ansible.builtin.command:
+        cmd: "uv run python -m netlab.firewall validate"
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      delegate_to: localhost
+      changed_when: false
+      run_once: true
+
+    - name: Render nftables firewall configuration locally
+      ansible.builtin.command:
+        cmd: >-
+          uv run python -m netlab.firewall render-nft
+          --router {{ inventory_hostname }}
+          --out {{ nft_conf }}
+        chdir: "{{ (playbook_dir + '/..') | realpath }}"
+      environment:
+        PYTHONPATH: "{{ (playbook_dir + '/..') | realpath }}"
+      delegate_to: localhost
+      changed_when: false
+      when:
+        - (platform | default('frr')) == 'frr'
+        - (role | default('router')) == 'router'
+
+    - name: Read checksum of rendered nftables configuration
+      ansible.builtin.stat:
+        path: "{{ nft_conf }}"
+        checksum_algorithm: sha256
+      register: nft_local_stat
+      delegate_to: localhost
+      when:
+        - (platform | default('frr')) == 'frr'
+        - (role | default('router')) == 'router'
+
+    - name: Read checksum of active nftables configuration in container
+      ansible.builtin.command:
+        cmd: "docker exec {{ container_name }} sha256sum /etc/nftables.d/netlab.nft"
+      register: nft_remote_sha
+      delegate_to: localhost
+      changed_when: false
+      failed_when: false
+      when:
+        - (platform | default('frr')) == 'frr'
+        - (role | default('router')) == 'router'
+
+    - name: Ensure nftables package and directory exist in FRR container
+      ansible.builtin.command:
+        cmd: >-
+          docker exec {{ container_name }} sh -c
+          '(command -v nft >/dev/null 2>&1 || apk add --no-cache nftables) && mkdir -p /etc/nftables.d'
+      delegate_to: localhost
+      when:
+        - (platform | default('frr')) == 'frr'
+        - (role | default('router')) == 'router'
+        - nft_remote_sha.rc != 0 or (nft_remote_sha.stdout.split()[0] | default('')) != nft_local_stat.stat.checksum
+      changed_when: true
+
+    - name: Copy rendered nftables configuration into FRR container
+      ansible.builtin.command:
+        cmd: "docker cp {{ nft_conf }} {{ container_name }}:/etc/nftables.d/netlab.nft"
+      delegate_to: localhost
+      when:
+        - (platform | default('frr')) == 'frr'
+        - (role | default('router')) == 'router'
+        - nft_remote_sha.rc != 0 or (nft_remote_sha.stdout.split()[0] | default('')) != nft_local_stat.stat.checksum
+      changed_when: true
+
+    - name: Apply nftables firewall rules in FRR container
+      ansible.builtin.command:
+        cmd: "docker exec {{ container_name }} nft -f /etc/nftables.d/netlab.nft"
+      delegate_to: localhost
+      when:
+        - (platform | default('frr')) == 'frr'
+        - (role | default('router')) == 'router'
+        - nft_remote_sha.rc != 0 or (nft_remote_sha.stdout.split()[0] | default('')) != nft_local_stat.stat.checksum
       changed_when: true
 
     - name: Render RouterOS configuration locally

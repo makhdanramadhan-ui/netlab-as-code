@@ -241,3 +241,32 @@ export interface StateSnapshotEvent {
 export type JobWsEvent =
   | { type: "line"; line: string }
   | { type: "status"; status: JobStatus; exit_code: number | null; error: string | null };
+
+export interface FirewallDefaultPolicy {
+  input: string;
+  forward: string;
+  established_related: boolean;
+}
+
+export interface PolicyRule {
+  order: number;
+  id: string;
+  chain: string;
+  src_zone: string;
+  dst_zone: string;
+  protocol: string;
+  port: string | null;
+  action: string;
+  description: string;
+  test_name: string;
+  test_outcome: "passed" | "failed" | "skipped" | "error" | "not_run";
+  observed_outcome: string;
+}
+
+export interface PolicyResponse {
+  default_policy: FirewallDefaultPolicy;
+  admin_hosts: string[];
+  latest_run_id: string | null;
+  latest_run_at: string | null;
+  rules: PolicyRule[];
+}

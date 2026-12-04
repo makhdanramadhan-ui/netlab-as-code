@@ -258,6 +258,7 @@ jobs:
           set -o pipefail
           make plan INVENTORY=/tmp/devices.yml | tee /tmp/plan_initial.out
           grep -q "loopback0" /tmp/plan_initial.out
+          grep -q "/ip firewall filter" /tmp/plan_initial.out
 
       - name: Apply configuration to CHR device
         run: make apply INVENTORY=/tmp/devices.yml
@@ -299,6 +300,33 @@ jobs:
           echo "$plan_after"
           echo "$plan_after" | grep -q "r3: no changes"
           make verify INVENTORY=/tmp/devices.yml
+
+      - name: Negative firewall lockout test (refuses management lockout)
+        run: |
+          python3 -c '
+          from pathlib import Path
+          p = Path("inventory/firewall.yml")
+          text = p.read_text(encoding="utf-8")
+          lockout = """rules:
+            - id: lockout-drop-mgmt
+              chain: input
+              src_zone: any
+              dst_zone: self
+              protocol: tcp
+              port: "22"
+              action: drop
+          """
+          p.write_text(text.replace("rules:\n", lockout), encoding="utf-8")
+          '
+          if make apply INVENTORY=/tmp/devices.yml; then
+            echo "Expected lockout-inducing firewall rule to be refused"
+            git checkout -- inventory/firewall.yml
+            exit 1
+          fi
+          git checkout -- inventory/firewall.yml
+          plan_after=$(make plan INVENTORY=/tmp/devices.yml)
+          echo "$plan_after"
+          echo "$plan_after" | grep -q "r3: no changes"
 
       - name: Exercise switch device stage (plan, apply, verify, rollback)
         run: |

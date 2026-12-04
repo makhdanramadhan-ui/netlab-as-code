@@ -68,6 +68,7 @@ async def run_tests(jobs: JobsDep, db: DbDep) -> JobAcceptedResponse:
         "-v",
         "tests/test_routing.py",
         "tests/test_switching.py",
+        "tests/test_firewall.py",
         f"--junitxml={Path('.build') / f'junit-{run_id}.xml'}",
     ]
     job = jobs.start_job("tests_run", cmd, mutating=True, on_complete=on_complete)

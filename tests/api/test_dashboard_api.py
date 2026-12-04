@@ -620,3 +620,18 @@ def test_switch_vlans_and_mac_table_endpoints(tmp_path: Path) -> None:
 
         missing_res = client.get("/api/switches/unknown/vlans")
         assert missing_res.status_code == 404
+
+
+def test_policy_endpoint(tmp_path: Path) -> None:
+    app = create_app(gateway=FakeLabGateway(), db_path=tmp_path / "dash.db")
+    with TestClient(app) as client:
+        res = client.get("/api/policy")
+        assert res.status_code == 200
+        data = res.json()
+        assert data["default_policy"]["input"] == "drop"
+        assert data["default_policy"]["forward"] == "drop"
+        assert data["default_policy"]["established_related"] is True
+        rule_ids = [r["id"] for r in data["rules"]]
+        assert "allow-users-to-servers-http" in rule_ids
+        assert "deny-users-to-servers-ssh" in rule_ids
+        assert all(r["test_outcome"] == "not_run" for r in data["rules"])

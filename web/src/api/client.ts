@@ -7,6 +7,7 @@ import type {
   JobDetailResponse,
   LabStatusResponse,
   LinkActionResponse,
+  PolicyResponse,
   RouterInterfacesResponse,
   RouterNeighborsResponse,
   RouterRoutesResponse,
@@ -126,6 +127,7 @@ export const api = {
   listTestRuns: () => requestJson<TestRunsListResponse>("/api/tests/runs"),
   getTestRun: (runId: string) =>
     requestJson<TestRunDetail>(`/api/tests/runs/${encodeURIComponent(runId)}`),
+  getPolicy: () => requestJson<PolicyResponse>("/api/policy"),
   getJob: (jobId: string) =>
     requestJson<JobDetailResponse>(`/api/jobs/${encodeURIComponent(jobId)}`),
   runConvergence: (body: ConvergenceRequest) =>
