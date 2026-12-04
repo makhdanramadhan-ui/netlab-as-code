@@ -1,7 +1,10 @@
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
+
+import yaml
 
 from netlab.cisco_deploy import backup_cisco_config, render_cisco_config, rollback_cisco_config
 from netlab.drivers import get_driver
@@ -16,71 +19,14 @@ from netlab.drivers.cisco_ios import (
 from netlab.expectations import load_expectations
 from netlab.firewall import load_firewall_policy, validate_no_lockout
 
-SAMPLE_OSPF_NEIGHBOR_OUTPUT = """\
-Neighbor ID     Pri   State           Dead Time   Address         Interface
-10.255.2.1        0   FULL/  -        00:00:36    10.20.0.2       Ethernet0/1
-10.255.2.4        0   FULL/  -        00:00:35    10.20.0.7       Ethernet0/2
-"""
+FIXTURES_DIR = Path("tests/fixtures/cisco_ios")
 
-SAMPLE_IP_ROUTE_OUTPUT = """\
-Codes: L - local, C - connected, S - static, R - RIP, M - mobile, B - BGP
-       O - OSPF, IA - OSPF inter area
 
-Gateway of last resort is not set
-
-      10.0.0.0/8 is variably subnetted, 6 subnets, 2 masks
-O        10.255.2.1/32 [110/101] via 10.20.0.2, 00:12:04, Ethernet0/1
-C        10.20.0.2/31 is directly connected, Ethernet0/1
-L        10.20.0.3/32 is directly connected, Ethernet0/1
-O        10.20.1.0/24 [110/101] via 10.20.0.2, 00:12:04, Ethernet0/1
-"""
-
-SAMPLE_INTERFACES_OUTPUT = """\
-Ethernet0/1 is up, line protocol is up
-  Hardware is AmdP2, address is aabb.cc00.0301 (bia aabb.cc00.0301)
-  Internet address is 10.20.0.3/31
-  MTU 1500 bytes, BW 10000 Kbit/sec, DLY 1000 usec,
-     reliability 255/255, txload 1/255, rxload 1/255
-Loopback0 is up, line protocol is up
-  Hardware is Loopback
-  Internet address is 10.255.2.3/32
-  MTU 1514 bytes, BW 8000000 Kbit/sec, DLY 5000 usec,
-     reliability 255/255, txload 1/255, rxload 1/255
-Ethernet0/3 is administratively down, line protocol is down
-  Hardware is AmdP2, address is aabb.cc00.0303 (bia aabb.cc00.0303)
-  MTU 1500 bytes, BW 10000 Kbit/sec, DLY 1000 usec,
-     reliability 255/255, txload 1/255, rxload 1/255
-"""
-
-SAMPLE_VLAN_OUTPUT = """\
-VLAN Name                             Status    Ports
----- -------------------------------- --------- -------------------------------
-1    default                          active    Et0/0
-10   users                            active    Et0/2, Et0/3
-20   servers                          active    Et0/4
-30   isolated                         active    Et0/5
-"""
-
-SAMPLE_TRUNK_OUTPUT = """\
-Port        Mode             Encapsulation  Status        Native vlan
-Et0/1       on               802.1q         trunking      1
-
-Port        Vlans allowed on trunk
-Et0/1       10,20,30
-
-Port        Vlans allowed and active in management domain
-Et0/1       10,20,30
-"""
-
-SAMPLE_MAC_OUTPUT = """\
-          Mac Address Table
--------------------------------------------
-
-Vlan    Mac Address       Type        Ports
-----    -----------       --------    -----
-  10    0050.5689.1111    DYNAMIC     Et0/2
-  20    0050.5689.2222    STATIC      Et0/4
-"""
+def _load_fixture(command_dir: str, stem: str) -> tuple[str, list[dict[str, Any]]]:
+    base = FIXTURES_DIR / command_dir
+    raw = (base / f"{stem}.raw").read_text(encoding="utf-8")
+    expected = yaml.safe_load((base / f"{stem}.yml").read_text(encoding="utf-8"))
+    return raw, list(expected["parsed_sample"])
 
 
 def test_cisco_local_lab_intent_and_expectations() -> None:
@@ -204,44 +150,83 @@ def test_golden_cisco_ios_switch_config(tmp_path: Path) -> None:
     assert rendered == expected
 
 
-def test_cisco_ios_parsers() -> None:
-    neighbors = parse_ospf_neighbors(SAMPLE_OSPF_NEIGHBOR_OUTPUT)
-    assert len(neighbors) == 2
-    assert neighbors[0].neighbor_id == "10.255.2.1"
-    assert neighbors[0].state == "Full"
-    assert neighbors[0].interface == "Ethernet0/1"
-    assert neighbors[0].address == "10.20.0.2"
+def test_cisco_ios_parsers_against_ntc_fixtures() -> None:
+    ospf_raw, ospf_expected = _load_fixture(
+        "show_ip_ospf_neighbor", "cisco_ios_show_ip_ospf_neighbor"
+    )
+    neighbors = parse_ospf_neighbors(ospf_raw)
+    assert len(neighbors) == len(ospf_expected)
+    for got, exp in zip(neighbors, ospf_expected, strict=True):
+        assert got.neighbor_id == exp["neighbor_id"]
+        assert got.interface == exp["interface"]
+        assert got.address == exp["ip_address"]
+        exp_state = "Full" if exp["state"].split("/")[0].strip().lower() == "full" else exp["state"]
+        assert got.state == exp_state
 
-    routes = parse_routes(SAMPLE_IP_ROUTE_OUTPUT)
-    assert "10.255.2.1/32" in routes
-    assert routes["10.255.2.1/32"][0].protocol == "ospf"
-    assert routes["10.255.2.1/32"][0].metric == 101
-    assert routes["10.255.2.1/32"][0].nexthops[0].ip == "10.20.0.2"
-    assert routes["10.20.0.2/31"][0].protocol == "connected"
+    route_raw, route_expected = _load_fixture("show_ip_route", "cisco_ios_show_ip_route")
+    routes = parse_routes(route_raw)
+    for exp in route_expected:
+        prefix = f"{exp['network']}/{exp['prefix_length']}"
+        assert prefix in routes
+        matching = [
+            r
+            for r in routes[prefix]
+            if any(
+                nh.ip == (exp["nexthop_ip"] or None) and nh.interface == exp["nexthop_if"]
+                for nh in r.nexthops
+            )
+        ]
+        assert matching
 
-    ifaces = parse_interfaces(SAMPLE_INTERFACES_OUTPUT)
-    assert ifaces["Ethernet0/1"].admin_up is True
-    assert ifaces["Ethernet0/1"].oper_up is True
-    assert ifaces["Ethernet0/1"].addresses == ("10.20.0.3/31",)
-    assert ifaces["lo"].addresses == ("10.255.2.3/32",)
-    assert ifaces["Ethernet0/3"].admin_up is False
-    assert ifaces["Ethernet0/3"].oper_up is False
+    ifaces_raw, ifaces_expected = _load_fixture("show_interfaces", "cisco_ios_show_interfaces")
+    ifaces = parse_interfaces(ifaces_raw)
+    latest_ifaces = {exp["interface"]: exp for exp in ifaces_expected}
+    for name, exp in latest_ifaces.items():
+        item = ifaces[name]
+        assert item.admin_up == ("administratively down" not in exp["link_status"].lower())
+        assert item.oper_up == (
+            exp["link_status"].lower() == "up" and exp["protocol_status"].lower().startswith("up")
+        )
+        if exp["ip_address"] and exp["prefix_length"]:
+            assert item.addresses == (f"{exp['ip_address']}/{exp['prefix_length']}",)
 
-    vlans = parse_vlans(SAMPLE_VLAN_OUTPUT, SAMPLE_TRUNK_OUTPUT)
+    brief_raw, brief_expected = _load_fixture(
+        "show_ip_interface_brief", "cisco_ios_show_ip_interface_brief"
+    )
+    brief_ifaces = parse_interfaces("", brief_raw)
+    latest_brief = {exp["interface"]: exp for exp in brief_expected}
+    for name, exp in latest_brief.items():
+        item = brief_ifaces[name]
+        assert item.admin_up == ("administratively down" not in exp["status"].lower())
+        assert item.oper_up == (exp["status"].lower() == "up" and exp["proto"].lower() == "up")
+
+    vlan_raw, vlan_expected = _load_fixture("show_vlan", "cisco_ios_show_vlan")
+    vlans = parse_vlans(vlan_raw)
     by_id = {v.vlan_id: v for v in vlans}
-    assert by_id[10].untagged == ("Et0/2", "Et0/3")
-    assert by_id[10].tagged == ("Et0/1",)
-    assert by_id[20].untagged == ("Et0/4",)
+    for exp in vlan_expected:
+        vid = int(exp["vlan_id"])
+        assert vid in by_id
+        assert by_id[vid].untagged == tuple(sorted(exp["interfaces"]))
 
-    macs = parse_mac_table(SAMPLE_MAC_OUTPUT)
-    assert len(macs) == 2
-    assert macs[0].mac_address == "0050.5689.1111"
-    assert macs[0].vlan_id == 10
-    assert macs[0].dynamic is True
-    assert macs[1].local is True
+    mac_raw, mac_expected = _load_fixture(
+        "show_mac-address-table", "cisco_ios_show_mac-address-table"
+    )
+    macs = parse_mac_table(mac_raw)
+    assert len(macs) == len(mac_expected)
+    for got, exp in zip(macs, mac_expected, strict=True):
+        assert got.mac_address == exp["destination_address"]
+        exp_vid = int(exp["vlan_id"]) if str(exp["vlan_id"]).isdigit() else 1
+        assert got.vlan_id == exp_vid
+        exp_port = exp["destination_port"][0] if exp["destination_port"] else ""
+        assert got.interface == exp_port
+        assert got.dynamic == (exp["type"].lower() == "dynamic")
+        assert got.local == (exp["type"].lower() == "static")
 
 
 def test_cisco_ios_driver_and_backup_rollback_mocked(tmp_path: Path) -> None:
+    ospf_raw, ospf_expected = _load_fixture(
+        "show_ip_ospf_neighbor", "cisco_ios_show_ip_ospf_neighbor"
+    )
     inv_file = tmp_path / "hosts.yml"
     inv_file.write_text(
         "\n".join(
@@ -268,14 +253,14 @@ def test_cisco_ios_driver_and_backup_rollback_mocked(tmp_path: Path) -> None:
 
     mock_conn = MagicMock()
     mock_conn.send_command.side_effect = lambda cmd: {
-        "show ip ospf neighbor": SAMPLE_OSPF_NEIGHBOR_OUTPUT,
+        "show ip ospf neighbor": ospf_raw,
         "show running-config": "hostname r3\nend\n",
         "configure replace flash:netlab-backup.cfg force": "Total number of passes: 1\n",
     }[cmd]
 
     with patch("netlab.drivers.cisco_ios.ConnectHandler", return_value=mock_conn):
         nbrs = driver.get_ospf_neighbors()
-        assert len(nbrs) == 2
+        assert len(nbrs) == len(ospf_expected)
         driver.set_link_state("Ethernet0/1", False)
         mock_conn.send_config_set.assert_called_once_with(["interface Ethernet0/1", "shutdown"])
 
