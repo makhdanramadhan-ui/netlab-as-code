@@ -1,6 +1,8 @@
 ---
 admin_hosts:
   - 172.20.20.0/24
+  - 172.17.0.1/32
+  - 172.31.255.29/32
   - 192.168.0.0/16
 
 management_ports:
@@ -32,6 +34,8 @@ rules:
     port: "22"
     src_addrs:
       - 172.20.20.0/24
+      - 172.17.0.1/32
+      - 172.31.255.29/32
       - 192.168.0.0/16
     action: accept
     description: Allow management SSH from admin subnets
@@ -43,6 +47,8 @@ rules:
     port: "8728"
     src_addrs:
       - 172.20.20.0/24
+      - 172.17.0.1/32
+      - 172.31.255.29/32
       - 192.168.0.0/16
     action: accept
     description: Allow RouterOS API from admin subnets

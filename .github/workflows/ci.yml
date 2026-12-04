@@ -166,14 +166,14 @@ jobs:
           p.write_text(text.replace(old, new), encoding="utf-8")
           '
           make deploy
-          if uv run pytest tests/test_expectations.py -k "reach[h1->h3:allow]"; then
+          if uv run pytest "tests/test_expectations.py::test_reachability[reach[h1->h3:allow]]"; then
             echo "Expected broken VLAN membership to fail reachability test"
             git checkout -- labs/sample/host_vars/sw1.yml
             exit 1
           fi
           git checkout -- labs/sample/host_vars/sw1.yml
           make deploy
-          uv run pytest tests/test_switching.py tests/test_expectations.py -k "test_switch_vlan_membership or h1->h3" -v
+          uv run pytest tests/test_switching.py "tests/test_expectations.py::test_reachability[reach[h1->h3:allow]]" -v
 
       - name: Negative expectation test (wrong expectation fails tests, then restored)
         run: |
@@ -186,7 +186,7 @@ jobs:
           assert old in text
           p.write_text(text.replace(old, new, 1), encoding="utf-8")
           '
-          if uv run pytest tests/test_expectations.py -k "reach[h1->h2:deny]"; then
+          if uv run pytest "tests/test_expectations.py::test_reachability[reach[h1->h2:deny]]"; then
             echo "Expected wrong expectation to fail test_expectations"
             git checkout -- labs/sample/expectations.yml
             exit 1
