@@ -1,0 +1,14 @@
+---
+router_id: 10.255.0.2
+loopback: 10.255.0.2/32
+interfaces:
+  - name: eth1
+    address: 10.0.0.1/31
+    ospf_network: point-to-point
+    ospf_cost: 10
+    passive: false
+  - name: eth2
+    address: 10.0.0.4/31
+    ospf_network: point-to-point
+    ospf_cost: 10
+    passive: false

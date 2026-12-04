@@ -1,0 +1,7 @@
+---
+exclude_paths:
+  - .venv/
+  - .build/
+  - .github/
+  - topology/
+  - clab-*/

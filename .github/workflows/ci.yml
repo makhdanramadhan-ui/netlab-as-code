@@ -1,0 +1,55 @@
+---
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lab-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Install Ansible collections
+        run: uv run ansible-galaxy collection install -r requirements.yml
+
+      - name: Install containerlab
+        run: curl -sL https://containerlab.dev/setup | sudo -E bash -s "all"
+
+      - name: Run linters
+        run: make lint
+
+      - name: Deploy containerlab topology
+        run: make up
+
+      - name: Apply router configurations
+        run: make deploy
+
+      - name: Verify idempotent second deploy
+        run: |
+          set -o pipefail
+          output=$(make deploy)
+          echo "$output"
+          if echo "$output" | grep -Eq "changed=[1-9]"; then
+            echo "Second deploy reported changes"
+            exit 1
+          fi
+
+      - name: Run routing tests
+        run: make test
+
+      - name: Destroy containerlab topology
+        if: always()
+        run: make down

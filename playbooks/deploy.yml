@@ -1,0 +1,55 @@
+---
+- name: Render and apply FRR configuration
+  hosts: routers
+  gather_facts: false
+  vars:
+    build_dir: "{{ playbook_dir }}/../.build"
+    rendered_conf: "{{ build_dir }}/{{ inventory_hostname }}.frr.conf"
+    container_name: "{{ container_prefix }}-{{ inventory_hostname }}"
+
+  tasks:
+    - name: Ensure build directory exists
+      ansible.builtin.file:
+        path: "{{ build_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      run_once: true
+      changed_when: false
+
+    - name: Render FRR configuration locally
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../templates/frr.conf.j2"
+        dest: "{{ rendered_conf }}"
+        mode: "0644"
+      register: rendered_file
+
+    - name: Read checksum of rendered configuration
+      ansible.builtin.stat:
+        path: "{{ rendered_conf }}"
+        checksum_algorithm: sha256
+      register: local_stat
+
+    - name: Read checksum of active FRR configuration in container
+      ansible.builtin.command:
+        cmd: "docker exec {{ container_name }} sha256sum /etc/frr/frr.conf"
+      register: remote_sha
+      changed_when: false
+      failed_when: false
+
+    - name: Copy and apply FRR configuration when changed
+      ansible.builtin.command:
+        cmd: >-
+          bash -c '
+          set -euo pipefail
+          docker cp "{{ rendered_conf }}" "{{ container_name }}:/etc/frr/frr.conf"
+          if docker exec "{{ container_name }}" test -x /usr/lib/frr/frr-reload.py; then
+            docker exec "{{ container_name }}" /usr/lib/frr/frr-reload.py --reload /etc/frr/frr.conf
+          else
+            docker exec "{{ container_name }}" vtysh -b
+          fi
+          '
+      when: >
+        remote_sha.rc != 0 or
+        (remote_sha.stdout.split()[0] | default('')) != local_stat.stat.checksum
+      changed_when: true

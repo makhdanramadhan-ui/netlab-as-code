@@ -1,0 +1,34 @@
+frr version 10.7.1
+frr defaults traditional
+hostname {{ inventory_hostname }}
+log syslog informational
+no ipv6 forwarding
+service integrated-vtysh-config
+!
+interface lo
+ ip address {{ loopback }}
+ ip ospf area 0
+!
+{% for iface in interfaces %}
+interface {{ iface.name }}
+ ip address {{ iface.address }}
+ ip ospf area 0
+{% if iface.ospf_network is defined %}
+ ip ospf network {{ iface.ospf_network }}
+{% endif %}
+{% if iface.ospf_cost is defined %}
+ ip ospf cost {{ iface.ospf_cost }}
+{% endif %}
+!
+{% endfor %}
+router ospf
+ ospf router-id {{ router_id }}
+ passive-interface lo
+{% for iface in interfaces %}
+{% if iface.passive | default(false) %}
+ passive-interface {{ iface.name }}
+{% endif %}
+{% endfor %}
+!
+line vty
+!
