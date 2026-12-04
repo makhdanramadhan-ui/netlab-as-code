@@ -130,6 +130,8 @@ export function App() {
         : "/topology"
       : route;
 
+  const activeSnapshot = switchingLab ? null : snapshot;
+
   return (
     <div className="app-shell">
       <header className="mobile-topbar">
@@ -196,15 +198,15 @@ export function App() {
           <OverviewPage
             activeLabName={activeLabName}
             activeLabMeta={activeLabMeta}
-            snapshot={snapshot}
+            snapshot={activeSnapshot}
             onNavigate={navigate}
           />
         ) : null}
 
         {resolvedRoute === "/topology" ? (
           <TopologyPage
-            snapshot={snapshot}
-            loading={loading}
+            snapshot={activeSnapshot}
+            loading={loading || switchingLab}
             error={error}
             theme={theme}
             onRefresh={refresh}
@@ -213,7 +215,7 @@ export function App() {
         ) : null}
 
         {resolvedRoute === "/routing" ? (
-          <RoutingPage snapshot={snapshot} onNavigate={navigate} />
+          <RoutingPage snapshot={activeSnapshot} onNavigate={navigate} />
         ) : null}
 
         {resolvedRoute === "/policy" ? <PolicyPage onNavigate={navigate} /> : null}
@@ -221,11 +223,11 @@ export function App() {
         {resolvedRoute === "/tests" ? <TestsPage onNavigate={navigate} /> : null}
 
         {resolvedRoute === "/control" ? (
-          <ControlPage snapshot={snapshot} onRefresh={refresh} />
+          <ControlPage snapshot={activeSnapshot} onRefresh={refresh} />
         ) : null}
 
         {resolvedRoute === "/chaos" ? (
-          <ChaosPage snapshot={snapshot} theme={theme} onRefresh={refresh} onNavigate={navigate} />
+          <ChaosPage snapshot={activeSnapshot} theme={theme} onRefresh={refresh} onNavigate={navigate} />
         ) : null}
       </main>
     </div>

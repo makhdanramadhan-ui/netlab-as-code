@@ -21,18 +21,20 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
     const fromSnapshot = snapshot?.nodes
       .filter((node) => isRouterNode(node.name, node.role))
       .map((node) => node.name);
-    return fromSnapshot && fromSnapshot.length > 0 ? fromSnapshot : ["r1", "r2", "r3", "r4"];
+    return fromSnapshot ?? [];
   }, [snapshot?.nodes]);
 
   const switchNames = useMemo(() => {
     const fromSnapshot = snapshot?.nodes
       .filter((node) => isSwitchNode(node.name, node.role))
       .map((node) => node.name);
-    return fromSnapshot && fromSnapshot.length > 0 ? fromSnapshot : ["sw1"];
+    return fromSnapshot ?? [];
   }, [snapshot?.nodes]);
 
-  const [selectedRouter, setSelectedRouter] = useState("r1");
-  const [selectedSwitch, setSelectedSwitch] = useState("sw1");
+  const [selectedRouter, setSelectedRouter] = useState("");
+  const [selectedSwitch, setSelectedSwitch] = useState("");
+  const activeRouter = routerNames.includes(selectedRouter) ? selectedRouter : (routerNames[0] ?? "");
+  const activeSwitch = switchNames.includes(selectedSwitch) ? selectedSwitch : (switchNames[0] ?? "");
   const [neighbors, setNeighbors] = useState<OspfNeighbor[]>([]);
   const [routes, setRoutes] = useState<Record<string, RouteEntry[]>>({});
   const [switchVlans, setSwitchVlans] = useState<SwitchVlan[]>([]);
@@ -77,14 +79,23 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
   }, []);
 
   useEffect(() => {
-    void loadRouting(selectedRouter);
-  }, [selectedRouter, snapshot, loadRouting]);
+    if (activeRouter) {
+      void loadRouting(activeRouter);
+    } else {
+      setNeighbors([]);
+      setRoutes({});
+      setLoading(false);
+    }
+  }, [activeRouter, snapshot, loadRouting]);
 
   useEffect(() => {
-    if (switchNames.length > 0) {
-      void loadSwitch(selectedSwitch);
+    if (activeSwitch) {
+      void loadSwitch(activeSwitch);
+    } else {
+      setSwitchVlans([]);
+      setMacEntries([]);
     }
-  }, [selectedSwitch, snapshot, switchNames.length, loadSwitch]);
+  }, [activeSwitch, snapshot, loadSwitch]);
 
   const routeRows = useMemo(() => {
     return Object.entries(routes)
@@ -111,7 +122,7 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
             Router
             <select
               aria-label="Select router"
-              value={selectedRouter}
+              value={activeRouter}
               onChange={(event) => setSelectedRouter(event.target.value)}
             >
               {routerNames.map((name) => (
@@ -125,7 +136,7 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
             type="button"
             className="btn"
             style={{ alignSelf: "flex-end" }}
-            onClick={() => void loadRouting(selectedRouter)}
+            onClick={() => activeRouter && void loadRouting(activeRouter)}
           >
             Refresh
           </button>
@@ -154,7 +165,7 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
       <div className="grid-equal">
         <section className="panel" aria-label="OSPF neighbors">
           <div className="panel-header">
-            <h2 className="panel-title">OSPF Neighbors ({selectedRouter})</h2>
+            <h2 className="panel-title">OSPF Neighbors ({activeRouter || "-"})</h2>
             <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
               {neighbors.length} total
             </span>
@@ -196,7 +207,7 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
 
         <section className="panel" aria-label="Routing table">
           <div className="panel-header">
-            <h2 className="panel-title">Routing Table ({selectedRouter})</h2>
+            <h2 className="panel-title">Routing Table ({activeRouter || "-"})</h2>
             <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
               {routeRows.length} entries
             </span>
@@ -257,7 +268,7 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
             Switch
             <select
               aria-label="Select switch"
-              value={selectedSwitch}
+              value={activeSwitch}
               onChange={(event) => setSelectedSwitch(event.target.value)}
             >
               {switchNames.map((name) => (
@@ -271,7 +282,7 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
             type="button"
             className="btn"
             style={{ alignSelf: "flex-end" }}
-            onClick={() => void loadSwitch(selectedSwitch)}
+            onClick={() => activeSwitch && void loadSwitch(activeSwitch)}
           >
             Refresh Switch
           </button>
@@ -287,7 +298,7 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
       <div className="grid-equal">
         <section className="panel" aria-label="Switch VLAN table">
           <div className="panel-header">
-            <h2 className="panel-title">VLAN Table ({selectedSwitch})</h2>
+            <h2 className="panel-title">VLAN Table ({activeSwitch || "-"})</h2>
             <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
               {switchVlans.length} VLANs
             </span>
@@ -329,7 +340,7 @@ export function RoutingPage({ snapshot, onNavigate }: RoutingPageProps) {
 
         <section className="panel" aria-label="Switch MAC table">
           <div className="panel-header">
-            <h2 className="panel-title">MAC Table ({selectedSwitch})</h2>
+            <h2 className="panel-title">MAC Table ({activeSwitch || "-"})</h2>
             <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
               {macEntries.length} entries
             </span>

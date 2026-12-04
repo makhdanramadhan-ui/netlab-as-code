@@ -35,7 +35,7 @@ export function TopologyPage({
   onRefresh,
   onNavigate,
 }: TopologyPageProps) {
-  const [selection, setSelection] = useState<TopologySelection>({ kind: "node", id: "r1" });
+  const [selection, setSelection] = useState<TopologySelection | null>(null);
   const [routerIfaces, setRouterIfaces] = useState<RouterInterfacesResponse | null>(null);
   const [routerNeighbors, setRouterNeighbors] = useState<RouterNeighborsResponse | null>(null);
   const [switchVlans, setSwitchVlans] = useState<SwitchVlansResponse | null>(null);
@@ -48,7 +48,9 @@ export function TopologyPage({
   const selectedNode =
     selection?.kind === "node"
       ? snapshot?.nodes.find((node) => node.name === selection.id) ?? null
-      : null;
+      : selection === null && snapshot && snapshot.nodes.length > 0
+        ? snapshot.nodes.find((node) => isRouterNode(node.name, node.role)) ?? snapshot.nodes[0] ?? null
+        : null;
 
   const selectedLink =
     selection?.kind === "link"
