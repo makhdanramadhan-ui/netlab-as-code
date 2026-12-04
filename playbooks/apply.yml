@@ -35,6 +35,10 @@
     backup_file: "{{ backups_dir }}/{{ inventory_hostname }}-{{ hostvars['localhost']['backup_ts'] }}.rsc"
 
   tasks:
+    - name: Load router intent from host_vars
+      ansible.builtin.include_vars:
+        file: "{{ (playbook_dir + '/../inventory/host_vars/' + inventory_hostname + '.yml') | realpath }}"
+
     - name: Render FRR configuration locally
       ansible.builtin.template:
         src: "{{ frr_template }}"

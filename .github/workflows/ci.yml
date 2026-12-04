@@ -98,9 +98,8 @@ jobs:
       - name: Verify idempotent second deploy
         run: |
           set -o pipefail
-          output=$(make deploy)
-          echo "$output"
-          if echo "$output" | grep -Eq "changed=[1-9]"; then
+          make deploy | tee /tmp/deploy2.out
+          if grep -Eq "changed=[1-9]" /tmp/deploy2.out; then
             echo "Second deploy reported changes"
             exit 1
           fi
