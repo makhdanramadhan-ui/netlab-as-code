@@ -378,8 +378,15 @@ def run_convergence_test(
                         old_path.nexthops
                     )
                     if adj_full and path_restored:
-                        restored = True
-                        break
+                        if not old_path.traceroute_hops:
+                            restored = True
+                            break
+                        current_hops = _parse_traceroute_hops(
+                            gateway.traceroute(TARGET_HOST_SRC, TARGET_HOST_IP)
+                        )
+                        if current_hops == old_path.traceroute_hops:
+                            restored = True
+                            break
                     time.sleep(0.25)
             except (subprocess.CalledProcessError, FileNotFoundError, OSError):
                 restored = False

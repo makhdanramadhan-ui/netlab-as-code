@@ -69,6 +69,18 @@ Or run the full lifecycle in one command:
 make up deploy test down
 ```
 
+## Dashboard backend
+
+The repository includes a FastAPI backend (`netlab.dashboard`) that exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. In CI run `47278351320`, measured failover convergence on `r1-eth1--r2-eth1` was `129.49 ms`.
+
+Start the server on `127.0.0.1:8080`:
+
+```bash
+make dashboard
+```
+
+Because the service executes Docker, `containerlab`, and `ip link` commands against the host lab, it binds exclusively to `127.0.0.1`. See [docs/api.md](docs/api.md) for the complete HTTP and WebSocket API contract.
+
 ## What Each Test Proves
 
 - `test_ospf_adjacencies_full`: Derives every expected OSPF neighbor pair from `inventory/host_vars/*.yml` and verifies each adjacency reaches `Full`.
