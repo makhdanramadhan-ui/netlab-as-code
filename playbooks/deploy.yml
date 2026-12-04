@@ -39,18 +39,19 @@
       changed_when: false
       failed_when: false
 
-    - name: Copy and apply FRR configuration when changed
+    - name: Copy rendered configuration into router container
+      ansible.builtin.command:
+        cmd: "docker cp {{ rendered_conf }} {{ container_name }}:/etc/frr/frr.conf"
+      when: >
+        remote_sha.rc != 0 or
+        (remote_sha.stdout.split()[0] | default('')) != local_stat.stat.checksum
+      changed_when: true
+
+    - name: Reload FRR configuration in router container
       ansible.builtin.command:
         cmd: >-
-          bash -c '
-          set -euo pipefail
-          docker cp "{{ rendered_conf }}" "{{ container_name }}:/etc/frr/frr.conf"
-          if docker exec "{{ container_name }}" test -x /usr/lib/frr/frr-reload.py; then
-            docker exec "{{ container_name }}" /usr/lib/frr/frr-reload.py --reload /etc/frr/frr.conf
-          else
-            docker exec "{{ container_name }}" vtysh -b
-          fi
-          '
+          docker exec {{ container_name }} sh -c
+          'if [ -x /usr/lib/frr/frr-reload.py ]; then /usr/lib/frr/frr-reload.py --reload /etc/frr/frr.conf; else vtysh -b; fi'
       when: >
         remote_sha.rc != 0 or
         (remote_sha.stdout.split()[0] | default('')) != local_stat.stat.checksum
