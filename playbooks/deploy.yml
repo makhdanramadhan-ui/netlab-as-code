@@ -31,12 +31,14 @@
           ip link add link {{ item.0.name }} name {{ item.0.name }}.{{ item.1.vlan_id }} type vlan id {{ item.1.vlan_id }}) &&
           ip link set dev {{ item.0.name }}.{{ item.1.vlan_id }} up
           {% if item.1.isolated | default(false) %}
-          && (ip rule show | grep -q "iif {{ item.0.name }}.{{ item.1.vlan_id }} prohibit" ||
-          ip rule add priority {{ 1000 + item.1.vlan_id }} iif {{ item.0.name }}.{{ item.1.vlan_id }} prohibit)
           {% if item.1.subnet is defined %}
+          && (ip rule show | grep -q "from {{ item.1.address.split('/')[0] }} to {{ item.1.subnet }} lookup main" ||
+          ip rule add priority {{ 500 + item.1.vlan_id }} from {{ item.1.address.split('/')[0] }} to {{ item.1.subnet }} lookup main)
           && (ip rule show | grep -q "to {{ item.1.subnet }} prohibit" ||
           ip rule add priority {{ 2000 + item.1.vlan_id }} to {{ item.1.subnet }} prohibit)
           {% endif %}
+          && (ip rule show | grep -q "iif {{ item.0.name }}.{{ item.1.vlan_id }} prohibit" ||
+          ip rule add priority {{ 1000 + item.1.vlan_id }} iif {{ item.0.name }}.{{ item.1.vlan_id }} prohibit)
           {% endif %}'
       loop: "{{ interfaces | default([]) | subelements('subinterfaces', {'skip_missing': true}) }}"
       changed_when: false
