@@ -27,6 +27,7 @@ def _seed_labs(tmp_path: Path, names: tuple[str, ...] = ("sample", "branch")) ->
 
 
 def test_list_labs_sorting_and_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NETLAB_LAB", "sample")
     monkeypatch.setattr(lab_store, "list_running_containers", lambda: set())
     labs_dir = _seed_labs(tmp_path)
     app = create_app(db_path=tmp_path / "dash.db", labs_dir=labs_dir, static_dir=None)
