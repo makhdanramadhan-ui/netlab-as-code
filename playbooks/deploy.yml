@@ -79,11 +79,11 @@
       delegate_to: localhost
       when:
         - (platform | default('frr')) == 'routeros'
-        - ansible_host is not defined
+        - (ansible_connection | default('local')) == 'local'
 
     - name: Set RouterOS target host
       ansible.builtin.set_fact:
-        ros_target_host: "{{ ansible_host | default(ros_inspect.stdout | trim) }}"
+        ros_target_host: "{{ (ros_inspect.stdout | trim) if (ros_inspect.stdout is defined) else ansible_host }}"
       when: (platform | default('frr')) == 'routeros'
 
     - name: Wait for RouterOS API port to become reachable

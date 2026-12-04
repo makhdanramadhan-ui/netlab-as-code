@@ -97,11 +97,11 @@
       delegate_to: localhost
       when:
         - (platform | default('frr')) == 'routeros'
-        - ansible_host is not defined
+        - (ansible_connection | default('local')) == 'local'
 
     - name: Set RouterOS target host
       ansible.builtin.set_fact:
-        ros_target_host: "{{ ansible_host | default(ros_inspect.stdout | trim) }}"
+        ros_target_host: "{{ (ros_inspect.stdout | trim) if (ros_inspect.stdout is defined) else ansible_host }}"
       when: (platform | default('frr')) == 'routeros'
 
     - name: Wait for RouterOS API port to become reachable
@@ -120,7 +120,7 @@
       changed_when: false
       when:
         - (platform | default('frr')) == 'routeros'
-        - ansible_host is defined
+        - (ansible_connection | default('')) == 'ansible.netcommon.network_cli'
 
     - name: Save RouterOS backup file
       ansible.builtin.copy:
@@ -131,7 +131,7 @@
       changed_when: false
       when:
         - (platform | default('frr')) == 'routeros'
-        - ansible_host is defined
+        - (ansible_connection | default('')) == 'ansible.netcommon.network_cli'
 
     - name: Print RouterOS restore command
       ansible.builtin.debug:
@@ -141,7 +141,7 @@
           --router {{ inventory_hostname }} --host {{ ros_target_host }} --backup {{ backup_file }}
       when:
         - (platform | default('frr')) == 'routeros'
-        - ansible_host is defined
+        - (ansible_connection | default('')) == 'ansible.netcommon.network_cli'
 
     - name: Apply RouterOS configuration via API
       ansible.builtin.command:
