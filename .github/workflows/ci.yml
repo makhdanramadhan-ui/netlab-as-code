@@ -524,7 +524,7 @@ jobs:
         run: |
           make up LAB=imported-pkt
           make deploy LAB=imported-pkt
-          make test LAB=imported-pkt
+          NETLAB_LAB=imported-pkt uv run pytest tests/test_routing.py tests/test_expectations.py -v
 
       - name: Destroy imported .pkt lab
         if: always()
@@ -534,7 +534,7 @@ jobs:
         run: |
           make up LAB=imported-cfg
           make deploy LAB=imported-cfg
-          make test LAB=imported-cfg
+          NETLAB_LAB=imported-cfg uv run pytest tests/test_routing.py tests/test_expectations.py -v
 
       - name: Destroy imported config lab
         if: always()
