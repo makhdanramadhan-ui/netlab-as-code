@@ -97,7 +97,7 @@ def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
         }
         if row.get("type") == "ptp":
             rec["type"] = "ptp"
-        if row.get("passive") in (True, "yes", "true"):
+        if row.get("passive") in (True, "yes", "true") or rec["interfaces"] == "loopback0":
             rec["passive"] = True
         elif row.get("cost") is not None and str(row.get("cost", "")) != "":
             rec["cost"] = int(row["cost"])
