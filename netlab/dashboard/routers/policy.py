@@ -7,45 +7,67 @@ from netlab.dashboard.schemas import (
     PolicyRuleOut,
     TestCaseResult,
 )
+from netlab.expectations import LabExpectations, load_expectations
 from netlab.firewall import (
     FirewallDefaultPolicy,
     FirewallPolicy,
-    default_firewall_file,
     load_firewall_policy,
 )
+from netlab.lab import resolve_lab_paths
 
 router = APIRouter(prefix="/api/policy", tags=["policy"])
 
-RULE_TEST_MAP: dict[str, str] = {
-    "allow-mgmt-admin-ssh": "test_routeros_firewall_policy_rendered",
-    "allow-mgmt-admin-ros-api": "test_routeros_firewall_policy_rendered",
-    "allow-core-ospf": "test_ospf_adjacencies_full",
-    "allow-internal-icmp": "test_vlans[vlan[h1:sw1:vlan10]]",
-    "allow-users-to-servers-http": "test_reachability[reach[h1->h4:allow:tcp/80]]",
-    "deny-users-to-servers-ssh": "test_reachability[reach[h1->h4:deny:tcp/22]]",
-    "allow-users-to-remote-icmp": "test_reachability[reach[h1->h2:allow]]",
-    "allow-users-to-remote-traceroute": "test_paths[path[h1->h2:r1->r2->r4]]",
-    "allow-servers-to-remote-icmp": "test_reachability[reach[h4->h2:allow]]",
-    "allow-core-to-core": "test_reachability[reach[h1->h2:allow]]",
-    "allow-core-to-remote": "test_reachability[reach[h1->h2:allow]]",
-    "allow-remote-to-core": "test_reachability[reach[h1->h2:allow]]",
-}
+
+def _rule_test_index(exp: LabExpectations) -> dict[str, list[str]]:
+    mapping: dict[str, list[str]] = {}
+    for reach in exp.reachability:
+        if reach.rule:
+            mapping.setdefault(reach.rule, []).append(f"test_reachability[{reach.test_id}]")
+    for path in exp.paths:
+        if path.rule:
+            mapping.setdefault(path.rule, []).append(f"test_paths[{path.test_id}]")
+    return mapping
 
 
-def _observed_text(case: TestCaseResult | None) -> tuple[str, str]:
-    if case is None:
-        return "not_run", "No test run recorded yet"
-    if case.outcome == "passed":
-        return "passed", f"{case.name} passed ({case.duration_ms:.1f} ms)"
-    detail = f": {case.message}" if case.message else ""
-    return case.outcome, f"{case.name} {case.outcome}{detail}"
+def _aggregate_outcome(
+    linked_tests: list[str],
+    cases_by_name: dict[str, TestCaseResult],
+) -> tuple[str, str, str]:
+    if not linked_tests:
+        return "-", "not_covered", "No expectation linked to this rule"
+
+    test_label = ", ".join(linked_tests)
+    matched = [cases_by_name[name] for name in linked_tests if name in cases_by_name]
+    if not matched:
+        return test_label, "not_run", "No test run recorded yet"
+
+    for status in ("error", "failed"):
+        bad = next((c for c in matched if c.outcome == status), None)
+        if bad is not None:
+            detail = f": {bad.message}" if bad.message else ""
+            return test_label, status, f"{bad.name} {status}{detail}"
+
+    passed = [c for c in matched if c.outcome == "passed"]
+    if len(passed) == len(matched):
+        if len(passed) == 1:
+            c = passed[0]
+            return test_label, "passed", f"{c.name} passed ({c.duration_ms:.1f} ms)"
+        return (
+            test_label,
+            "passed",
+            f"{len(passed)}/{len(linked_tests)} linked expectations passed",
+        )
+
+    skipped = next((c for c in matched if c.outcome == "skipped"), matched[0])
+    detail = f": {skipped.message}" if skipped.message else ""
+    return test_label, "skipped", f"{skipped.name} skipped{detail}"
 
 
 @router.get("", response_model=PolicyResponse)
 def get_policy(db: DbDep) -> PolicyResponse:
-    fw_file = default_firewall_file()
-    if fw_file.exists():
-        policy = load_firewall_policy(fw_file)
+    lab = resolve_lab_paths()
+    if lab.firewall_file.exists():
+        policy = load_firewall_policy(lab.firewall_file)
     else:
         policy = FirewallPolicy(
             zones={},
@@ -54,6 +76,13 @@ def get_policy(db: DbDep) -> PolicyResponse:
             default_policy=FirewallDefaultPolicy(),
             rules=(),
         )
+    exp = (
+        load_expectations(lab.expectations_file, firewall_file=lab.firewall_file)
+        if lab.expectations_file.exists()
+        else LabExpectations()
+    )
+    rule_tests = _rule_test_index(exp)
+
     runs = db.list_test_runs(limit=10)
     latest_run = next((r for r in runs if r.status != "running"), None)
     cases_by_name: dict[str, TestCaseResult] = {}
@@ -65,9 +94,10 @@ def get_policy(db: DbDep) -> PolicyResponse:
 
     rules_out: list[PolicyRuleOut] = []
     for idx, rule in enumerate(policy.rules, start=1):
-        test_name = RULE_TEST_MAP.get(rule.id, "test_reachability[reach[h4->h1:deny:tcp/80]]")
-        case = cases_by_name.get(test_name)
-        outcome, observed = _observed_text(case)
+        test_name, outcome, observed = _aggregate_outcome(
+            rule_tests.get(rule.id, []),
+            cases_by_name,
+        )
         rules_out.append(
             PolicyRuleOut(
                 order=idx,

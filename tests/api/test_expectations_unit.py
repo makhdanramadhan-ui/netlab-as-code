@@ -67,3 +67,28 @@ def test_new_lab_scaffolder_creates_valid_lab(tmp_path: Path) -> None:
     validate_no_lockout(load_firewall_policy(created / "firewall.yml"))
     assert len(exp.reachability) == 2
     assert exp.paths[0].routers == ["r1", "r2"]
+
+
+def test_expectations_rejects_unknown_firewall_rule(tmp_path: Path) -> None:
+    fw = tmp_path / "firewall.yml"
+    fw.write_text(
+        "rules:\n"
+        "  - id: r1\n"
+        "    chain: forward\n"
+        "    src_zone: any\n"
+        "    dst_zone: any\n"
+        "    protocol: icmp\n"
+        "    action: accept\n",
+        encoding="utf-8",
+    )
+    bad = tmp_path / "expectations.yml"
+    bad.write_text(
+        "reachability:\n  - src: h1\n    dst: h2\n    expect: allow\n    rule: missing-rule\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ExpectationsError) as exc_info:
+        load_expectations(bad, firewall_file=fw)
+    msg = str(exc_info.value)
+    assert str(bad) in msg
+    assert "reachability.0.rule" in msg
+    assert "missing-rule" in msg

@@ -678,10 +678,48 @@ def test_policy_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         assert data["default_policy"]["input"] == "drop"
         assert data["default_policy"]["forward"] == "drop"
         assert data["default_policy"]["established_related"] is True
-        rule_ids = [r["id"] for r in data["rules"]]
-        assert "allow-users-to-servers-http" in rule_ids
-        assert "deny-users-to-servers-ssh" in rule_ids
-        assert all(r["test_outcome"] == "not_run" for r in data["rules"])
+        by_id = {r["id"]: r for r in data["rules"]}
+        assert by_id["allow-users-to-servers-http"]["test_outcome"] == "not_run"
+        assert by_id["deny-users-to-servers-ssh"]["test_outcome"] == "not_run"
+        assert by_id["allow-core-to-core"]["test_outcome"] == "not_covered"
+        assert by_id["allow-core-to-remote"]["test_outcome"] == "not_covered"
+        assert by_id["allow-remote-to-core"]["test_outcome"] == "not_covered"
+
+        from netlab.dashboard.schemas import TestCaseResult
+
+        db = app.state.db
+        db.create_test_run("run1", "job1", "2026-12-04T00:00:00Z")
+        db.complete_test_run(
+            run_id="run1",
+            status="passed",
+            finished_at="2026-12-04T00:00:05Z",
+            total=2,
+            passed=2,
+            failed=0,
+            skipped=0,
+            duration_ms=100.0,
+            cases=[
+                TestCaseResult(
+                    nodeid="tests/test_expectations.py::test_reachability[reach[h1->h4:allow:tcp/80]]",
+                    name="test_reachability[reach[h1->h4:allow:tcp/80]]",
+                    classname="tests.test_expectations",
+                    outcome="passed",
+                    duration_ms=25.0,
+                ),
+                TestCaseResult(
+                    nodeid="tests/test_expectations.py::test_reachability[reach[h3->h4:allow:tcp/80]]",
+                    name="test_reachability[reach[h3->h4:allow:tcp/80]]",
+                    classname="tests.test_expectations",
+                    outcome="passed",
+                    duration_ms=22.0,
+                ),
+            ],
+        )
+        res2 = client.get("/api/policy")
+        assert res2.status_code == 200
+        by_id2 = {r["id"]: r for r in res2.json()["rules"]}
+        assert by_id2["allow-users-to-servers-http"]["test_outcome"] == "passed"
+        assert by_id2["allow-core-to-core"]["test_outcome"] == "not_covered"
 
 
 def test_ap_wireless_endpoint(tmp_path: Path) -> None:

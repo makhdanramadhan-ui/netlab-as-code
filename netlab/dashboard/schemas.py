@@ -314,7 +314,7 @@ class PolicyRuleOut(BaseModel):
     action: str
     description: str = ""
     test_name: str
-    test_outcome: Literal["passed", "failed", "skipped", "error", "not_run"]
+    test_outcome: Literal["passed", "failed", "skipped", "error", "not_run", "not_covered"]
     observed_outcome: str
 
 

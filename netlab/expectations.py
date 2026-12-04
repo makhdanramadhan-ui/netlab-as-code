@@ -5,6 +5,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from netlab.firewall import load_firewall_policy
 from netlab.lab import parse_topology_host_ips, resolve_lab_paths
 
 
@@ -27,6 +28,7 @@ class ReachabilityExpectation(BaseModel):
     expect: Literal["allow", "deny"]
     protocol: Literal["icmp", "tcp", "udp"] = "icmp"
     port: int | None = Field(default=None, ge=1, le=65535)
+    rule: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _validate_protocol_port(self) -> "ReachabilityExpectation":
@@ -49,6 +51,7 @@ class PathExpectation(BaseModel):
     src: str = Field(min_length=1)
     dst: str = Field(min_length=1)
     routers: list[str] = Field(min_length=1)
+    rule: str | None = Field(default=None, min_length=1)
 
     @property
     def test_id(self) -> str:
@@ -114,7 +117,42 @@ def _format_validation_error(path: Path, exc: ValidationError) -> str:
     return "\n".join(lines)
 
 
-def load_expectations(path: Path | None = None) -> LabExpectations:
+def _validate_rule_refs(
+    exp: LabExpectations,
+    exp_path: Path,
+    firewall_file: Path | None,
+) -> None:
+    refs: list[tuple[str, int, str]] = []
+    for idx, item in enumerate(exp.reachability):
+        if item.rule is not None:
+            refs.append(("reachability", idx, item.rule))
+    for idx, item in enumerate(exp.paths):
+        if item.rule is not None:
+            refs.append(("paths", idx, item.rule))
+    if not refs:
+        return
+
+    fw_path = firewall_file if firewall_file is not None else exp_path.parent / "firewall.yml"
+    if not fw_path.exists():
+        section, idx, rule_id = refs[0]
+        raise ExpectationsError(
+            f"{exp_path}: {section}.{idx}.rule: firewall policy not found at {fw_path} "
+            f"to validate rule '{rule_id}'"
+        )
+    known_rules = {r.id for r in load_firewall_policy(fw_path).rules}
+    errors = [
+        f"{exp_path}: {section}.{idx}.rule: unknown firewall rule '{rule_id}' (not in {fw_path})"
+        for section, idx, rule_id in refs
+        if rule_id not in known_rules
+    ]
+    if errors:
+        raise ExpectationsError("\n".join(errors))
+
+
+def load_expectations(
+    path: Path | None = None,
+    firewall_file: Path | None = None,
+) -> LabExpectations:
     target = path if path is not None else resolve_lab_paths().expectations_file
     if not target.exists():
         if path is not None:
@@ -132,9 +170,15 @@ def load_expectations(path: Path | None = None) -> LabExpectations:
         raise ExpectationsError(f"{target}: <root>: expected YAML mapping")
 
     try:
-        return LabExpectations.model_validate(raw)
+        exp = LabExpectations.model_validate(raw)
     except ValidationError as exc:
         raise ExpectationsError(_format_validation_error(target, exc)) from exc
+
+    resolved_fw = firewall_file
+    if resolved_fw is None and path is None:
+        resolved_fw = resolve_lab_paths().firewall_file
+    _validate_rule_refs(exp, target, resolved_fw)
+    return exp
 
 
 def resolve_host_ip(

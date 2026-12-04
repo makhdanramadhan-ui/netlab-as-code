@@ -5,16 +5,18 @@ hosts:
   h_br3: 10.2.3.10/24
 
 reachability:
-  - {src: h_br1, dst: h_br2, expect: allow, protocol: icmp}
-  - {src: h_br1, dst: h_br3, expect: allow, protocol: icmp}
-  - {src: h_br2, dst: h_br3, expect: allow, protocol: icmp}
-  - {src: h_br1, dst: h_br2, expect: deny, protocol: tcp, port: 22}
+  - {src: h_br1, dst: h_br2, expect: allow, protocol: icmp, rule: allow-branch-icmp}
+  - {src: h_br1, dst: h_br3, expect: allow, protocol: icmp, rule: allow-branch-icmp}
+  - {src: h_br2, dst: h_br3, expect: allow, protocol: icmp, rule: allow-branch-icmp}
+  - {src: h_br1, dst: h_br2, expect: deny, protocol: tcp, port: 22, rule: deny-branch-ssh}
   - {src: h_br1, dst: 10.10.0.5, expect: deny, protocol: tcp, port: 8728}
 
 paths:
   - src: h_br1
     dst: h_br2
     routers: [br1, core1, br2]
+    rule: allow-branch-traceroute
   - src: h_br1
     dst: h_br3
     routers: [br1, core1, br3]
+    rule: allow-branch-traceroute

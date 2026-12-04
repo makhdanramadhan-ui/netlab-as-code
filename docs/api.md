@@ -452,6 +452,15 @@ Lists stored chaos convergence runs ordered newest first (`200 OK`).
 }
 ```
 
+### `GET /api/policy`
+
+Returns the active lab's ordered firewall rules (`labs/<name>/firewall.yml`), default policy, `admin_hosts`, and per-rule verification status derived from `labs/<name>/expectations.yml` (`reachability[].rule` and `paths[].rule`) matched against the latest completed test run (`200 OK`).
+
+`test_outcome` values:
+- `passed` / `failed` / `skipped` / `error`: aggregated result across all expectation tests linked to the rule.
+- `not_run`: one or more expectations link to the rule, but no completed test run contains those tests yet.
+- `not_covered`: no expectation in `expectations.yml` links to the rule.
+
 ### `WS /ws/state`
 
 Polls lab state every `1.5` seconds on the server and pushes a JSON snapshot whenever `nodes`, `links`, or `neighbors` changes:

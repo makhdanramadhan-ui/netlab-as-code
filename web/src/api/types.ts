@@ -312,7 +312,7 @@ export interface PolicyRule {
   action: string;
   description: string;
   test_name: string;
-  test_outcome: "passed" | "failed" | "skipped" | "error" | "not_run";
+  test_outcome: "passed" | "failed" | "skipped" | "error" | "not_run" | "not_covered";
   observed_outcome: string;
 }
 
