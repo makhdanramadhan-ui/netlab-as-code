@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import cytoscape, { type Core } from "cytoscape";
 import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
-import { buildGraphElements, hasPresetPositions } from "../lib/topologyGraph";
+import { buildGraphElements, buildGraphStyle, hasPresetPositions } from "../lib/topologyGraph";
 
 export type TopologySelection =
   | { kind: "node"; id: string }
@@ -18,16 +18,6 @@ interface TopologyGraphProps {
   height?: number;
 }
 
-function edgeColor(state: string): string {
-  if (state === "up") {
-    return "#22c55e";
-  }
-  if (state === "down") {
-    return "#ef4444";
-  }
-  return "#64748b";
-}
-
 export function TopologyGraph({
   nodes,
   links,
@@ -41,6 +31,7 @@ export function TopologyGraph({
   const cyRef = useRef<Core | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const initialThemeRef = useRef(theme);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -56,99 +47,7 @@ export function TopologyGraph({
       userPanningEnabled: true,
       boxSelectionEnabled: false,
       autoungrabify: true,
-      style: [
-        {
-          selector: "node",
-          style: {
-            label: "data(label)",
-            "text-wrap": "wrap",
-            "text-valign": "center",
-            "text-halign": "center",
-            "font-size": 12,
-            "font-weight": 600,
-            color: "#f8fafc",
-            width: 98,
-            height: 46,
-            shape: "round-rectangle",
-            "border-width": 2,
-          },
-        },
-        {
-          selector: 'node[role = "router"]',
-          style: {
-            "background-color": "#1d4ed8",
-            "border-color": "#60a5fa",
-          },
-        },
-        {
-          selector: 'node[role = "switch"]',
-          style: {
-            "background-color": "#0f766e",
-            "border-color": "#2dd4bf",
-            width: 112,
-            height: 48,
-          },
-        },
-        {
-          selector: 'node[role = "ap"]',
-          style: {
-            "background-color": "#6d28d9",
-            "border-color": "#a78bfa",
-            width: 168,
-            height: 52,
-          },
-        },
-        {
-          selector: 'node[role = "host"]',
-          style: {
-            "background-color": "#334155",
-            "border-color": "#94a3b8",
-            width: 58,
-            height: 38,
-          },
-        },
-        {
-          selector: 'node[state != "running"]',
-          style: {
-            "background-color": "#475569",
-            "border-color": "#94a3b8",
-          },
-        },
-        {
-          selector: "edge",
-          style: {
-            width: 4,
-            "curve-style": "bezier",
-            label: "data(label)",
-            "font-size": 10,
-            "text-wrap": "wrap",
-            "text-rotation": "none",
-            "text-margin-y": 0,
-            color: theme === "dark" ? "#cbd5e1" : "#1e293b",
-            "text-background-color": theme === "dark" ? "#0b1017" : "#f4f7fb",
-            "text-background-opacity": 0.9,
-            "text-background-padding": "2px",
-            "line-color": (ele) => edgeColor(String(ele.data("state"))),
-            "target-arrow-color": (ele) => edgeColor(String(ele.data("state"))),
-          },
-        },
-        {
-          selector: "node:selected",
-          style: {
-            "border-color": "#38bdf8",
-            "border-width": 4,
-          },
-        },
-        {
-          selector: "edge:selected",
-          style: {
-            width: 6,
-            "underlay-color": "#38bdf8",
-            "underlay-padding": 3,
-            "underlay-opacity": 0.45,
-          },
-        },
-      ],
+      style: buildGraphStyle(initialThemeRef.current),
     });
 
     cy.on("tap", "node", (evt) => {
@@ -165,6 +64,14 @@ export function TopologyGraph({
       cy.destroy();
       cyRef.current = null;
     };
+  }, []);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) {
+      return;
+    }
+    cy.style(buildGraphStyle(theme));
   }, [theme]);
 
   useEffect(() => {

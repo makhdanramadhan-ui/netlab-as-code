@@ -59,6 +59,26 @@ def _attach_error_listeners(page: Page, errors: list[str]) -> None:
     page.on("pageerror", on_pageerror)
 
 
+def _assert_cytoscape_graph(page: Page, expected_theme: str, expected_nodes: int) -> None:
+    state = page.evaluate(
+        """() => {
+            const el = document.querySelector('[data-testid="topology-graph"]');
+            const cy = el && el._cyreg && el._cyreg.cy;
+            return {
+                theme: document.documentElement.getAttribute('data-theme'),
+                nodes: cy ? cy.nodes().length : -1,
+                edges: cy ? cy.edges().length : -1,
+            };
+        }"""
+    )
+    if state["theme"] != expected_theme:
+        raise AssertionError(f"Expected theme {expected_theme}, got {state['theme']}")
+    if state["nodes"] != expected_nodes or state["edges"] <= 0:
+        raise AssertionError(
+            f"Expected {expected_nodes} nodes and >0 edges in {expected_theme} theme, got {state}"
+        )
+
+
 def main() -> int:
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
     video_dir = ARTIFACTS_DIR / "video"
@@ -97,6 +117,14 @@ def main() -> int:
             page.get_by_text("Wireless Access Points").first.wait_for(timeout=10000)
             page.get_by_text("Corp-Users (VLAN 10)").first.wait_for(timeout=10000)
             page.screenshot(path=str(ARTIFACTS_DIR / "topology-1440x900.png"), full_page=True)
+
+            _assert_cytoscape_graph(page, "dark", 11)
+            page.get_by_role("button", name="Switch to light theme").click()
+            page.locator('html[data-theme="light"]').wait_for(timeout=5000)
+            _assert_cytoscape_graph(page, "light", 11)
+            page.get_by_role("button", name="Switch to dark theme").click()
+            page.locator('html[data-theme="dark"]').wait_for(timeout=5000)
+            _assert_cytoscape_graph(page, "dark", 11)
 
             page.set_viewport_size({"width": 390, "height": 844})
             page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(

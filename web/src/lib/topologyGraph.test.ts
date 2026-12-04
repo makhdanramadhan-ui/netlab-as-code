@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
 import {
   buildGraphElements,
+  buildGraphStyle,
   formatLinkLabel,
   formatPlatformLabel,
   hasPresetPositions,
@@ -150,5 +151,21 @@ describe("topologyGraph", () => {
     const r3 = els.find((el) => el.group === "nodes" && el.data.id === "r3");
     expect(r3?.data.platform).toBe("Cisco IOS");
     expect(r3?.data.label).toBe("r3 (Cisco IOS)");
+  });
+
+  it("builds theme-specific Cytoscape stylesheets for dark and light modes", () => {
+    const darkStyle = buildGraphStyle("dark");
+    const lightStyle = buildGraphStyle("light");
+    const darkEdge = darkStyle.find((rule) => rule.selector === "edge");
+    const lightEdge = lightStyle.find((rule) => rule.selector === "edge");
+
+    expect(darkEdge?.style).toMatchObject({
+      color: "#cbd5e1",
+      "text-background-color": "#0f172a",
+    });
+    expect(lightEdge?.style).toMatchObject({
+      color: "#0f172a",
+      "text-background-color": "#ffffff",
+    });
   });
 });

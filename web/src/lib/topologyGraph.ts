@@ -1,5 +1,175 @@
-import type { ElementDefinition } from "cytoscape";
+import type { ElementDefinition, StylesheetStyle } from "cytoscape";
 import type { LinkState, LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
+
+export type GraphTheme = "dark" | "light";
+
+interface GraphThemeTokens {
+  nodeText: string;
+  routerBg: string;
+  routerBorder: string;
+  switchBg: string;
+  switchBorder: string;
+  apBg: string;
+  apBorder: string;
+  hostBg: string;
+  hostBorder: string;
+  downNodeBg: string;
+  downNodeBorder: string;
+  edgeText: string;
+  edgeTextBg: string;
+  linkUp: string;
+  linkDown: string;
+  linkUnknown: string;
+  selectedBorder: string;
+}
+
+const GRAPH_THEME_TOKENS: Record<GraphTheme, GraphThemeTokens> = {
+  dark: {
+    nodeText: "#f8fafc",
+    routerBg: "#1d4ed8",
+    routerBorder: "#60a5fa",
+    switchBg: "#0f766e",
+    switchBorder: "#2dd4bf",
+    apBg: "#6d28d9",
+    apBorder: "#a78bfa",
+    hostBg: "#334155",
+    hostBorder: "#94a3b8",
+    downNodeBg: "#475569",
+    downNodeBorder: "#94a3b8",
+    edgeText: "#cbd5e1",
+    edgeTextBg: "#0f172a",
+    linkUp: "#22c55e",
+    linkDown: "#ef4444",
+    linkUnknown: "#64748b",
+    selectedBorder: "#38bdf8",
+  },
+  light: {
+    nodeText: "#f8fafc",
+    routerBg: "#1d4ed8",
+    routerBorder: "#1e40af",
+    switchBg: "#0f766e",
+    switchBorder: "#115e59",
+    apBg: "#6d28d9",
+    apBorder: "#5b21b6",
+    hostBg: "#475569",
+    hostBorder: "#334155",
+    downNodeBg: "#94a3b8",
+    downNodeBorder: "#64748b",
+    edgeText: "#0f172a",
+    edgeTextBg: "#ffffff",
+    linkUp: "#15803d",
+    linkDown: "#b91c1c",
+    linkUnknown: "#475569",
+    selectedBorder: "#0284c7",
+  },
+};
+
+function edgeColor(state: string, tokens: GraphThemeTokens): string {
+  if (state === "up") {
+    return tokens.linkUp;
+  }
+  if (state === "down") {
+    return tokens.linkDown;
+  }
+  return tokens.linkUnknown;
+}
+
+export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
+  const tokens = GRAPH_THEME_TOKENS[theme];
+  return [
+    {
+      selector: "node",
+      style: {
+        label: "data(label)",
+        "text-wrap": "wrap",
+        "text-valign": "center",
+        "text-halign": "center",
+        "font-size": 12,
+        "font-weight": 600,
+        color: tokens.nodeText,
+        width: 98,
+        height: 46,
+        shape: "round-rectangle",
+        "border-width": 2,
+      },
+    },
+    {
+      selector: 'node[role = "router"]',
+      style: {
+        "background-color": tokens.routerBg,
+        "border-color": tokens.routerBorder,
+      },
+    },
+    {
+      selector: 'node[role = "switch"]',
+      style: {
+        "background-color": tokens.switchBg,
+        "border-color": tokens.switchBorder,
+        width: 112,
+        height: 48,
+      },
+    },
+    {
+      selector: 'node[role = "ap"]',
+      style: {
+        "background-color": tokens.apBg,
+        "border-color": tokens.apBorder,
+        width: 168,
+        height: 52,
+      },
+    },
+    {
+      selector: 'node[role = "host"]',
+      style: {
+        "background-color": tokens.hostBg,
+        "border-color": tokens.hostBorder,
+        width: 58,
+        height: 38,
+      },
+    },
+    {
+      selector: 'node[state != "running"]',
+      style: {
+        "background-color": tokens.downNodeBg,
+        "border-color": tokens.downNodeBorder,
+      },
+    },
+    {
+      selector: "edge",
+      style: {
+        width: 4,
+        "curve-style": "bezier",
+        label: "data(label)",
+        "font-size": 10,
+        "text-wrap": "wrap",
+        "text-rotation": "none",
+        "text-margin-y": 0,
+        color: tokens.edgeText,
+        "text-background-color": tokens.edgeTextBg,
+        "text-background-opacity": 0.9,
+        "text-background-padding": "2px",
+        "line-color": (ele) => edgeColor(String(ele.data("state")), tokens),
+        "target-arrow-color": (ele) => edgeColor(String(ele.data("state")), tokens),
+      },
+    },
+    {
+      selector: "node:selected",
+      style: {
+        "border-color": tokens.selectedBorder,
+        "border-width": 4,
+      },
+    },
+    {
+      selector: "edge:selected",
+      style: {
+        width: 6,
+        "underlay-color": tokens.selectedBorder,
+        "underlay-padding": 3,
+        "underlay-opacity": 0.45,
+      },
+    },
+  ];
+}
 
 export interface NodePosition {
   x: number;
