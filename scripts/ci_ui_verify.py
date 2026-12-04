@@ -67,6 +67,20 @@ def _attach_error_listeners(page: Page, errors: list[str]) -> None:
     page.on("response", on_response)
 
 
+def _assert_no_horizontal_overflow(page: Page, label: str) -> None:
+    dims = page.evaluate(
+        """() => ({
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+        })"""
+    )
+    if dims["scrollWidth"] > dims["innerWidth"]:
+        raise AssertionError(
+            f"Horizontal overflow on {label}: "
+            f"scrollWidth={dims['scrollWidth']} > innerWidth={dims['innerWidth']}"
+        )
+
+
 def _assert_cytoscape_graph(page: Page, expected_theme: str, expected_nodes: int) -> None:
     state = page.evaluate(
         """() => {
@@ -142,7 +156,14 @@ def main() -> int:
             page.locator("#primary-sidebar.sidebar-open").wait_for(timeout=5000)
             page.get_by_role("button", name="Close navigation menu").click()
             page.locator("#primary-sidebar:not(.sidebar-open)").wait_for(timeout=5000)
+            _assert_no_horizontal_overflow(page, "Topology 390x844")
             page.screenshot(path=str(ARTIFACTS_DIR / "topology-390x844.png"), full_page=True)
+
+            page.get_by_role("button", name="Open navigation menu").click()
+            page.locator("#primary-sidebar.sidebar-open").wait_for(timeout=5000)
+            page.get_by_role("link", name="Labs", exact=True).click()
+            page.get_by_role("heading", name="Labs", exact=True).wait_for(timeout=10000)
+            _assert_no_horizontal_overflow(page, "Labs 390x844")
             page.set_viewport_size({"width": 1440, "height": 900})
 
             page.get_by_role("link", name="Labs", exact=True).click()

@@ -1,0 +1,5 @@
+---
+title: Cisco IOS Import Demo
+description: Imported from Cisco IOS running-configs to emulate the multi-router OSPF core and VLAN topology in FRR.
+example: true
+source: imported
