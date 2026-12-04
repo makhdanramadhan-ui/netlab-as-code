@@ -97,10 +97,10 @@ def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
         }
         if row.get("type") == "ptp":
             rec["type"] = "ptp"
-        if row.get("cost") is not None and str(row.get("cost", "")) != "":
-            rec["cost"] = int(row["cost"])
         if row.get("passive") in (True, "yes", "true"):
             rec["passive"] = True
+        elif row.get("cost") is not None and str(row.get("cost", "")) != "":
+            rec["cost"] = int(row["cost"])
         return rec
     return {}
 
@@ -279,8 +279,13 @@ def main(argv: list[str] | None = None) -> int:
             return 2 if args.detailed_exitcode else 0
 
         if args.command == "apply":
+            current, _ = fetch_current_records(api)
             desired = desired_records(spec)
+            diff = compute_diff(args.router, current, desired)
             changed = apply_records(api, desired)
+            if changed and diff:
+                for line in diff:
+                    print(line, file=sys.stderr)
             print(f"{args.router}: {'changed' if changed else 'unchanged'}")
             return 0
 
