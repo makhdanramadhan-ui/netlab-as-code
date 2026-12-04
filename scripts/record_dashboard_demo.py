@@ -211,7 +211,9 @@ def main() -> int:
         with sync_playwright() as p:
             browser = p.chromium.launch()
 
-            def clip_topology(page: Page, started_at: float, events: list[dict[str, object]]) -> float:
+            def clip_topology(
+                page: Page, started_at: float, events: list[dict[str, object]]
+            ) -> float:
                 page.goto(f"{BASE_URL}/", wait_until="networkidle")
                 page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
                     timeout=20000
@@ -232,7 +234,9 @@ def main() -> int:
                     page.wait_for_timeout(2500)
                 return trim_start
 
-            def clip_routing(page: Page, started_at: float, events: list[dict[str, object]]) -> float:
+            def clip_routing(
+                page: Page, started_at: float, events: list[dict[str, object]]
+            ) -> float:
                 page.goto(f"{BASE_URL}/routing", wait_until="networkidle")
                 page.get_by_role("heading", name="Routing", exact=True).wait_for(timeout=10000)
                 page.get_by_text("10.1.4.0/24").first.wait_for(timeout=15000)
@@ -310,7 +314,9 @@ def main() -> int:
                 page.locator(
                     'button[data-link-state="down"]', has_text="r1-eth1--r2-eth1"
                 ).wait_for(timeout=20000)
-                events.append({"t": round(time.monotonic() - started_at, 2), "event": "link_cut_down"})
+                events.append(
+                    {"t": round(time.monotonic() - started_at, 2), "event": "link_cut_down"}
+                )
                 page.locator('[data-testid="chaos-convergence-ms"], [role="alert"]').first.wait_for(
                     timeout=120000
                 )
@@ -334,7 +340,9 @@ def main() -> int:
 
             _record_clip(browser, "01_dashboard_topology", errors, all_events, clip_topology)
             _record_clip(browser, "02_dashboard_routing", errors, all_events, clip_routing)
-            _record_clip(browser, "03_dashboard_policy_tests", errors, all_events, clip_policy_tests)
+            _record_clip(
+                browser, "03_dashboard_policy_tests", errors, all_events, clip_policy_tests
+            )
             _record_clip(browser, "04_dashboard_chaos", errors, all_events, clip_chaos)
             browser.close()
 

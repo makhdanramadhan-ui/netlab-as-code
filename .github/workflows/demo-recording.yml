@@ -102,7 +102,10 @@ jobs:
           bash scripts/record_terminal_clip.sh \
             artifacts/demo/terminal/term_02_make_deploy.cast \
             artifacts/demo/terminal/term_02_make_deploy.mp4 \
-            'printf "\033[1;32m$\033[0m make deploy\n"; sleep 0.6; make deploy; sleep 1.0; printf "\n\033[1;32m$\033[0m make deploy\n"; sleep 0.6; make deploy; sleep 1.5'
+            'printf "\033[1;32m$\033[0m make deploy\n"
+             sleep 0.6; make deploy; sleep 1.0
+             printf "\n\033[1;32m$\033[0m make deploy\n"
+             sleep 0.6; make deploy; sleep 1.5'
 
       - name: Record dashboard Playwright walkthrough at 1920x1080
         run: |
@@ -141,11 +144,19 @@ jobs:
           bash scripts/record_terminal_clip.sh \
             artifacts/demo/terminal/term_04_new_lab.cast \
             artifacts/demo/terminal/term_04_new_lab.mp4 \
-            'printf "\033[1;32m$\033[0m make new-lab NAME=demo-lab\n"; sleep 0.6; make new-lab NAME=demo-lab; sleep 0.8; printf "\n\033[1;32m$\033[0m ls -la labs/demo-lab\n"; sleep 0.5; ls -la labs/demo-lab; sleep 1.5'
+            'printf "\033[1;32m$\033[0m make new-lab NAME=demo-lab\n"
+             sleep 0.6; make new-lab NAME=demo-lab; sleep 0.8
+             printf "\n\033[1;32m$\033[0m ls -la labs/demo-lab\n"
+             sleep 0.5; ls -la labs/demo-lab; sleep 1.5'
           bash scripts/record_terminal_clip.sh \
             artifacts/demo/terminal/term_05_import_pkt.cast \
             artifacts/demo/terminal/term_05_import_pkt.mp4 \
-            'printf "\033[1;32m$\033[0m make import-pkt FILE=tests/fixtures/import/branch_ospf.pkt NAME=imported-pkt\n"; sleep 0.6; make import-pkt FILE=tests/fixtures/import/branch_ospf.pkt NAME=imported-pkt; sleep 0.8; printf "\n\033[1;32m$\033[0m head -n 45 labs/imported-pkt/IMPORT_REPORT.md\n"; sleep 0.5; head -n 45 labs/imported-pkt/IMPORT_REPORT.md; sleep 2.0'
+            'printf "\033[1;32m$\033[0m make import-pkt FILE=tests/fixtures/import/branch_ospf.pkt NAME=imported-pkt\n"
+             sleep 0.6
+             make import-pkt FILE=tests/fixtures/import/branch_ospf.pkt NAME=imported-pkt
+             sleep 0.8
+             printf "\n\033[1;32m$\033[0m head -n 45 labs/imported-pkt/IMPORT_REPORT.md\n"
+             sleep 0.5; head -n 45 labs/imported-pkt/IMPORT_REPORT.md; sleep 2.0'
 
       - name: Destroy containerlab topology
         if: always()
@@ -270,18 +281,29 @@ jobs:
           bash scripts/record_terminal_clip.sh \
             artifacts/demo/terminal/term_06_device_plan_apply_verify.cast \
             artifacts/demo/terminal/term_06_device_plan_apply_verify.mp4 \
-            'printf "\033[1;32m$\033[0m make plan INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make plan INVENTORY=/tmp/devices.yml; sleep 1.2; printf "\n\033[1;32m$\033[0m make apply INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make apply INVENTORY=/tmp/devices.yml; sleep 1.2; printf "\n\033[1;32m$\033[0m make verify INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make verify INVENTORY=/tmp/devices.yml; sleep 1.5'
+            'printf "\033[1;32m$\033[0m make plan INVENTORY=/tmp/devices.yml\n"
+             sleep 0.6; make plan INVENTORY=/tmp/devices.yml; sleep 1.2
+             printf "\n\033[1;32m$\033[0m make apply INVENTORY=/tmp/devices.yml\n"
+             sleep 0.6; make apply INVENTORY=/tmp/devices.yml; sleep 1.2
+             printf "\n\033[1;32m$\033[0m make verify INVENTORY=/tmp/devices.yml\n"
+             sleep 0.6; make verify INVENTORY=/tmp/devices.yml; sleep 1.5'
           bash scripts/record_terminal_clip.sh \
             artifacts/demo/terminal/term_07_device_rollback.cast \
             artifacts/demo/terminal/term_07_device_rollback.mp4 \
-            'printf "\033[1;32m$\033[0m cat labs/sample/host_vars/r3.yml  # broken change: interfaces: []\n"; sleep 0.5; cat > labs/sample/host_vars/r3.yml <<EOF
+            'printf "\033[1;32m$\033[0m cat labs/sample/host_vars/r3.yml  # broken: interfaces: []\n"
+             sleep 0.5; cat > labs/sample/host_vars/r3.yml <<EOF
           ---
           platform: routeros
           router_id: 10.255.0.3
           loopback: 10.255.0.3/32
           interfaces: []
           EOF
-          cat labs/sample/host_vars/r3.yml; sleep 0.8; printf "\n\033[1;32m$\033[0m make apply INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make apply INVENTORY=/tmp/devices.yml || true; sleep 1.2; git checkout -- labs/sample/host_vars/r3.yml; printf "\n\033[1;32m$\033[0m git checkout -- labs/sample/host_vars/r3.yml && make plan INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make plan INVENTORY=/tmp/devices.yml; sleep 1.5'
+          cat labs/sample/host_vars/r3.yml; sleep 0.8
+          printf "\n\033[1;32m$\033[0m make apply INVENTORY=/tmp/devices.yml\n"
+          sleep 0.6; make apply INVENTORY=/tmp/devices.yml || true; sleep 1.2
+          git checkout -- labs/sample/host_vars/r3.yml
+          printf "\n\033[1;32m$\033[0m git checkout -- labs/sample/host_vars/r3.yml && make plan INVENTORY=/tmp/devices.yml\n"
+          sleep 0.6; make plan INVENTORY=/tmp/devices.yml; sleep 1.5'
 
       - name: Remove standalone RouterOS CHR device
         if: always()
