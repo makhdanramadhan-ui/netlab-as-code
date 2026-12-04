@@ -142,9 +142,10 @@ def main() -> int:
 
             page.get_by_role("link", name="Labs", exact=True).click()
             page.get_by_role("heading", name="Labs", exact=True).wait_for(timeout=10000)
-            page.get_by_text("sample", exact=False).first.wait_for(timeout=10000)
-            page.get_by_text("branch", exact=False).first.wait_for(timeout=10000)
-            page.get_by_text("Example", exact=True).first.wait_for(timeout=10000)
+            main_area = page.locator("main")
+            main_area.get_by_text("sample", exact=False).first.wait_for(timeout=10000)
+            main_area.get_by_text("branch", exact=False).first.wait_for(timeout=10000)
+            main_area.get_by_text("Example", exact=True).first.wait_for(timeout=10000)
             page.screenshot(path=str(ARTIFACTS_DIR / "labs-1440x900.png"), full_page=True)
 
             page.get_by_label("Switch active lab").select_option("branch")
