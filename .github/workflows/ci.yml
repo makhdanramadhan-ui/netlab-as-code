@@ -54,7 +54,11 @@ jobs:
         run: uv sync --frozen
 
       - name: Install Ansible collections
-        run: uv run ansible-galaxy collection install -r requirements.yml
+        run: |
+          for i in 1 2 3; do
+            uv run ansible-galaxy collection install -r requirements.yml && break
+            sleep 5
+          done
 
       - name: Enable KVM
         run: |
@@ -154,7 +158,11 @@ jobs:
         run: uv sync --frozen
 
       - name: Install Ansible collections
-        run: uv run ansible-galaxy collection install -r requirements.yml
+        run: |
+          for i in 1 2 3; do
+            uv run ansible-galaxy collection install -r requirements.yml && break
+            sleep 5
+          done
 
       - name: Enable KVM
         run: |
