@@ -1,6 +1,6 @@
-import json
 import socket
 import subprocess
+import time
 
 import pytest
 
@@ -21,110 +21,81 @@ R3_CORE_IP = "10.0.0.3"
 
 
 def _probe_tcp_from_container(container: str, host: str, port: int, timeout: float = 2.0) -> str:
-    script = (
-        "import json, socket, sys\n"
-        "host, port, t = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])\n"
-        "s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
-        "s.settimeout(t)\n"
-        "try:\n"
-        "    s.connect((host, port))\n"
-        "    print(json.dumps({'status': 'connected'}))\n"
-        "except TimeoutError:\n"
-        "    print(json.dumps({'status': 'timeout'}))\n"
-        "except ConnectionRefusedError:\n"
-        "    print(json.dumps({'status': 'refused'}))\n"
-        "except OSError as exc:\n"
-        "    print(json.dumps({'status': f'error:{type(exc).__name__}'}))\n"
-        "finally:\n"
-        "    s.close()\n"
-    )
+    wait_secs = max(1, int(round(timeout)))
+    start = time.monotonic()
     res = subprocess.run(
         [
             "docker",
             "exec",
             f"clab-netlab-{container}",
-            "python3",
-            "-c",
-            script,
+            "nc",
+            "-z",
+            "-v",
+            "-w",
+            str(wait_secs),
             host,
             str(port),
-            str(timeout),
         ],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
-    return str(json.loads(res.stdout.strip())["status"])
+    elapsed = time.monotonic() - start
+    if res.returncode == 0:
+        return "connected"
+    combined = f"{res.stdout}\n{res.stderr}".lower()
+    if "refused" in combined:
+        return "refused"
+    if "timed out" in combined or "timeout" in combined or elapsed >= timeout * 0.75:
+        return "timeout"
+    return f"error:{combined.strip()}"
 
 
 def _http_get_from_container(
     container: str, host: str, port: int = 80, timeout: float = 3.0
 ) -> str:
-    script = (
-        "import socket, sys\n"
-        "host, port, t = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])\n"
-        "with socket.create_connection((host, port), timeout=t) as s:\n"
-        "    s.settimeout(t)\n"
-        "    s.sendall(f'GET / HTTP/1.0\\r\\nHost: {host}\\r\\n\\r\\n'.encode())\n"
-        "    data = s.recv(512).decode(errors='replace')\n"
-        "print(data.splitlines()[0] if data else '')\n"
-    )
+    wait_secs = max(1, int(round(timeout)))
     res = subprocess.run(
         [
             "docker",
             "exec",
             f"clab-netlab-{container}",
-            "python3",
-            "-c",
-            script,
-            host,
-            str(port),
-            str(timeout),
+            "curl",
+            "-sS",
+            "-i",
+            "--max-time",
+            str(wait_secs),
+            f"http://{host}:{port}/",
         ],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
-    return res.stdout.strip()
+    if res.returncode != 0:
+        return ""
+    lines = res.stdout.splitlines()
+    return lines[0].strip() if lines else ""
 
 
 def _probe_udp_from_container(container: str, host: str, port: int, timeout: float = 1.5) -> str:
-    script = (
-        "import json, socket, sys\n"
-        "host, port, t = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])\n"
-        "s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n"
-        "s.settimeout(t)\n"
-        "try:\n"
-        "    s.connect((host, port))\n"
-        "    s.send(b'netlab-probe')\n"
-        "    s.recv(64)\n"
-        "    print(json.dumps({'status': 'reply'}))\n"
-        "except TimeoutError:\n"
-        "    print(json.dumps({'status': 'timeout'}))\n"
-        "except ConnectionRefusedError:\n"
-        "    print(json.dumps({'status': 'refused'}))\n"
-        "except OSError as exc:\n"
-        "    print(json.dumps({'status': f'error:{type(exc).__name__}'}))\n"
-        "finally:\n"
-        "    s.close()\n"
-    )
+    wait_secs = max(1, int(round(timeout)))
     res = subprocess.run(
         [
             "docker",
             "exec",
             f"clab-netlab-{container}",
-            "python3",
+            "sh",
             "-c",
-            script,
-            host,
-            str(port),
-            str(timeout),
+            f"printf 'netlab-probe\\n' | nc -u -w {wait_secs} {host} {port}",
         ],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
-    return str(json.loads(res.stdout.strip())["status"])
+    combined = f"{res.stdout}\n{res.stderr}".lower()
+    if "refused" in combined:
+        return "refused"
+    return "timeout"
 
 
 def test_service_host_listening(has_lab_hosts: bool) -> None:

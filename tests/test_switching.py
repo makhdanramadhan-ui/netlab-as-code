@@ -22,13 +22,8 @@ H5_IP = "10.1.30.10"
 
 
 def _tcp_open(container: str, host: str, port: int) -> bool:
-    script = (
-        "import socket, sys\n"
-        "with socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=2):\n"
-        "    pass\n"
-    )
     res = subprocess.run(
-        ["docker", "exec", f"clab-netlab-{container}", "python3", "-c", script, host, str(port)],
+        ["docker", "exec", f"clab-netlab-{container}", "nc", "-z", "-w", "2", host, str(port)],
         capture_output=True,
         check=False,
     )
