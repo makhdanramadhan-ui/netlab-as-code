@@ -1,0 +1,298 @@
+---
+name: Demo Recording
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-chr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cache vrnetlab RouterOS CHR image
+        id: chr-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/vrnetlab-cache
+          key: vrnetlab-routeros-7.18.2-v1
+
+      - name: Build vrnetlab RouterOS CHR image
+        if: steps.chr-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/srl-labs/vrnetlab.git /tmp/vrnetlab
+          curl -fsSL "https://download.mikrotik.com/routeros/7.18.2/chr-7.18.2.vmdk.zip" -o /tmp/chr-7.18.2.vmdk.zip
+          unzip -o /tmp/chr-7.18.2.vmdk.zip -d /tmp/vrnetlab/mikrotik/routeros/
+          make -C /tmp/vrnetlab/mikrotik/routeros REGISTRY=vrnetlab/ docker-image
+          mkdir -p /tmp/vrnetlab-cache
+          docker save vrnetlab/mikrotik_routeros:7.18.2 | gzip > /tmp/vrnetlab-cache/vr-routeros-7.18.2.tar.gz
+
+  lab-demo:
+    needs: build-chr
+    runs-on: ubuntu-latest
+    env:
+      ROUTEROS_USER: admin
+      ROUTEROS_PASSWORD: admin
+      NETLAB_WIFI_CORP_PSK: lab-only-corp-passphrase
+      NETLAB_WIFI_GUEST_PSK: lab-only-guest-passphrase
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Install Ansible collections
+        run: |
+          for i in 1 2 3; do
+            uv run ansible-galaxy collection install -r requirements.yml && break
+            sleep 5
+          done
+
+      - name: Enable KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+          fi
+
+      - name: Load cached RouterOS CHR image
+        uses: actions/cache@v4
+        with:
+          path: /tmp/vrnetlab-cache
+          key: vrnetlab-routeros-7.18.2-v1
+
+      - name: Import RouterOS CHR image into Docker
+        run: docker load -i /tmp/vrnetlab-cache/vr-routeros-7.18.2.tar.gz
+
+      - name: Install containerlab
+        run: curl -sL https://containerlab.dev/setup | sudo -E bash -s "all"
+
+      - name: Install recording tools (asciinema, agg, ffmpeg, playwright)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y asciinema ffmpeg
+          curl -fsSL "https://github.com/asciinema/agg/releases/latest/download/agg-x86_64-unknown-linux-gnu" -o /tmp/agg
+          chmod +x /tmp/agg
+          sudo mv /tmp/agg /usr/local/bin/agg
+          uv run --with playwright python -m playwright install chromium --with-deps
+
+      - name: Build dashboard frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Record terminal lab lifecycle (make up, make deploy)
+        run: |
+          chmod +x scripts/record_terminal_clip.sh
+          bash scripts/record_terminal_clip.sh \
+            artifacts/demo/terminal/term_01_make_up.cast \
+            artifacts/demo/terminal/term_01_make_up.mp4 \
+            'printf "\033[1;32m$\033[0m make up\n"; sleep 0.6; make up; sleep 1.5'
+          bash scripts/record_terminal_clip.sh \
+            artifacts/demo/terminal/term_02_make_deploy.cast \
+            artifacts/demo/terminal/term_02_make_deploy.mp4 \
+            'printf "\033[1;32m$\033[0m make deploy\n"; sleep 0.6; make deploy; sleep 1.0; printf "\n\033[1;32m$\033[0m make deploy\n"; sleep 0.6; make deploy; sleep 1.5'
+
+      - name: Record dashboard Playwright walkthrough at 1920x1080
+        run: |
+          uv run --with playwright python scripts/record_dashboard_demo.py
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+
+          events_path = Path("artifacts/demo/dashboard/dashboard_events.json")
+          events = json.loads(events_path.read_text(encoding="utf-8"))
+          for name, evs in events.items():
+              webm = Path(f"artifacts/demo/dashboard/{name}.webm")
+              mp4 = Path(f"artifacts/demo/dashboard/{name}.mp4")
+              trim_s = "0.00"
+              for ev in evs:
+                  if str(ev.get("event", "")).startswith("trim_start="):
+                      trim_s = str(ev["event"]).split("=", 1)[1]
+                      break
+              subprocess.run(
+                  [
+                      "ffmpeg", "-y", "-ss", trim_s, "-i", str(webm),
+                      "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p",
+                      "-movflags", "faststart", str(mp4),
+                  ],
+                  check=True,
+              )
+              webm.unlink(missing_ok=True)
+          PY
+
+      - name: Record terminal tests, new-lab, and import-pkt
+        run: |
+          bash scripts/record_terminal_clip.sh \
+            artifacts/demo/terminal/term_03_make_test.cast \
+            artifacts/demo/terminal/term_03_make_test.mp4 \
+            'printf "\033[1;32m$\033[0m make test\n"; sleep 0.6; make test; sleep 1.5'
+          bash scripts/record_terminal_clip.sh \
+            artifacts/demo/terminal/term_04_new_lab.cast \
+            artifacts/demo/terminal/term_04_new_lab.mp4 \
+            'printf "\033[1;32m$\033[0m make new-lab NAME=demo-lab\n"; sleep 0.6; make new-lab NAME=demo-lab; sleep 0.8; printf "\n\033[1;32m$\033[0m ls -la labs/demo-lab\n"; sleep 0.5; ls -la labs/demo-lab; sleep 1.5'
+          bash scripts/record_terminal_clip.sh \
+            artifacts/demo/terminal/term_05_import_pkt.cast \
+            artifacts/demo/terminal/term_05_import_pkt.mp4 \
+            'printf "\033[1;32m$\033[0m make import-pkt FILE=tests/fixtures/import/branch_ospf.pkt NAME=imported-pkt\n"; sleep 0.6; make import-pkt FILE=tests/fixtures/import/branch_ospf.pkt NAME=imported-pkt; sleep 0.8; printf "\n\033[1;32m$\033[0m head -n 45 labs/imported-pkt/IMPORT_REPORT.md\n"; sleep 0.5; head -n 45 labs/imported-pkt/IMPORT_REPORT.md; sleep 2.0'
+
+      - name: Destroy containerlab topology
+        if: always()
+        run: make down || true
+
+      - name: Upload lab demo footage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-lab-footage
+          path: artifacts/demo/
+          if-no-files-found: error
+
+  device-demo:
+    needs: build-chr
+    runs-on: ubuntu-latest
+    env:
+      ROUTEROS_USER: admin
+      ROUTEROS_PASSWORD: admin
+      NETLAB_WIFI_CORP_PSK: lab-only-corp-passphrase
+      NETLAB_WIFI_GUEST_PSK: lab-only-guest-passphrase
+      ANSIBLE_HOST_KEY_CHECKING: "False"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Install Ansible collections
+        run: |
+          for i in 1 2 3; do
+            uv run ansible-galaxy collection install -r requirements.yml && break
+            sleep 5
+          done
+
+      - name: Enable KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+          fi
+
+      - name: Load cached RouterOS CHR image
+        uses: actions/cache@v4
+        with:
+          path: /tmp/vrnetlab-cache
+          key: vrnetlab-routeros-7.18.2-v1
+
+      - name: Import RouterOS CHR image into Docker
+        run: docker load -i /tmp/vrnetlab-cache/vr-routeros-7.18.2.tar.gz
+
+      - name: Install recording tools (asciinema, agg, ffmpeg)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y asciinema ffmpeg
+          curl -fsSL "https://github.com/asciinema/agg/releases/latest/download/agg-x86_64-unknown-linux-gnu" -o /tmp/agg
+          chmod +x /tmp/agg
+          sudo mv /tmp/agg /usr/local/bin/agg
+
+      - name: Start standalone RouterOS CHR device
+        run: |
+          kvm_flag=""
+          if [ -e /dev/kvm ]; then
+            kvm_flag="--device /dev/kvm"
+          fi
+          for i in 1 2 3 4 5 6; do
+            docker network create --internal "chr-data-$i" || true
+          done
+          docker run -d --name chr-device-test --privileged $kvm_flag \
+            -e BOOT_DELAY=5 \
+            vrnetlab/mikrotik_routeros:7.18.2 \
+            --username admin --password admin --hostname r3 --connection-mode tc
+          for i in 1 2 3 4 5 6; do
+            docker network connect "chr-data-$i" chr-device-test
+          done
+          chr_ip=$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' chr-device-test)
+          echo "CHR_IP=$chr_ip" >> "$GITHUB_ENV"
+          if ! uv run python -c "
+          import socket, time, sys
+          host = '$chr_ip'
+          deadline = time.monotonic() + 180
+          while time.monotonic() < deadline:
+              try:
+                  with socket.create_connection((host, 8728), timeout=2):
+                      with socket.create_connection((host, 22), timeout=2):
+                          sys.exit(0)
+              except OSError:
+                  time.sleep(2)
+          sys.exit(1)
+          "; then
+            docker logs chr-device-test || true
+            exit 1
+          fi
+
+      - name: Write devices-style inventory
+        run: |
+          cat > /tmp/devices.yml <<EOF
+          ---
+          all:
+            children:
+              routers:
+                hosts:
+                  r3:
+                    ansible_host: ${CHR_IP}
+                vars:
+                  ansible_connection: ansible.netcommon.network_cli
+                  ansible_network_os: community.routeros.routeros
+                  ansible_user: "{{ lookup('env', 'ROUTEROS_USER') | default('admin', true) }}"
+                  ansible_password: "{{ lookup('env', 'ROUTEROS_PASSWORD') }}"
+                  routeros_api_port: 8728
+                  routeros_api_ssl: false
+          EOF
+
+      - name: Record device plan, apply, verify, and rollback
+        run: |
+          chmod +x scripts/record_terminal_clip.sh
+          bash scripts/record_terminal_clip.sh \
+            artifacts/demo/terminal/term_06_device_plan_apply_verify.cast \
+            artifacts/demo/terminal/term_06_device_plan_apply_verify.mp4 \
+            'printf "\033[1;32m$\033[0m make plan INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make plan INVENTORY=/tmp/devices.yml; sleep 1.2; printf "\n\033[1;32m$\033[0m make apply INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make apply INVENTORY=/tmp/devices.yml; sleep 1.2; printf "\n\033[1;32m$\033[0m make verify INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make verify INVENTORY=/tmp/devices.yml; sleep 1.5'
+          bash scripts/record_terminal_clip.sh \
+            artifacts/demo/terminal/term_07_device_rollback.cast \
+            artifacts/demo/terminal/term_07_device_rollback.mp4 \
+            'printf "\033[1;32m$\033[0m cat labs/sample/host_vars/r3.yml  # broken change: interfaces: []\n"; sleep 0.5; cat > labs/sample/host_vars/r3.yml <<EOF
+          ---
+          platform: routeros
+          router_id: 10.255.0.3
+          loopback: 10.255.0.3/32
+          interfaces: []
+          EOF
+          cat labs/sample/host_vars/r3.yml; sleep 0.8; printf "\n\033[1;32m$\033[0m make apply INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make apply INVENTORY=/tmp/devices.yml || true; sleep 1.2; git checkout -- labs/sample/host_vars/r3.yml; printf "\n\033[1;32m$\033[0m git checkout -- labs/sample/host_vars/r3.yml && make plan INVENTORY=/tmp/devices.yml\n"; sleep 0.6; make plan INVENTORY=/tmp/devices.yml; sleep 1.5'
+
+      - name: Remove standalone RouterOS CHR device
+        if: always()
+        run: |
+          docker rm -f chr-device-test || true
+          docker network rm chr-data-1 chr-data-2 chr-data-3 chr-data-4 chr-data-5 chr-data-6 || true
+
+      - name: Upload device demo footage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-device-footage
+          path: artifacts/demo/
+          if-no-files-found: error
