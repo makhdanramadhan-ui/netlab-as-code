@@ -133,7 +133,8 @@
       ansible.builtin.command:
         cmd: >-
           docker exec {{ container_name }} sh -c
-          '(command -v nft >/dev/null 2>&1 || apk add --no-cache nftables) && mkdir -p /etc/nftables.d'
+          '(command -v nft >/dev/null 2>&1 || for i in 1 2 3; do apk add --no-cache nftables && break; sleep 2; done)
+          && command -v nft >/dev/null 2>&1 && mkdir -p /etc/nftables.d'
       delegate_to: localhost
       when:
         - (platform | default('frr')) == 'frr'

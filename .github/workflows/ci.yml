@@ -256,14 +256,6 @@ jobs:
       - name: Plan initial changes
         run: |
           set -o pipefail
-          uv run python -c "
-          from librouteros import connect
-          api = connect(host='${CHR_IP}', username='admin', password='admin', port=8728, timeout=10.0)
-          print('INTERFACES:', list(api.path('/interface')))
-          print('ADDRESSES:', list(api.path('/ip/address')))
-          print('CONNECTIONS:', list(api.path('/ip/firewall/connection')))
-          api.close()
-          "
           make plan INVENTORY=/tmp/devices.yml | tee /tmp/plan_initial.out
           grep -q "loopback0" /tmp/plan_initial.out
           grep -q "/ip firewall filter" /tmp/plan_initial.out
