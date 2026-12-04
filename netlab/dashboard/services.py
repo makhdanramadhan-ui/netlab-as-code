@@ -39,6 +39,7 @@ TARGET_HOST_SRC = "h1"
 TARGET_HOST_IP = "10.1.4.10"
 TARGET_PREFIX = "10.1.4.0/24"
 PRIMARY_ROUTER = "r1"
+MIN_DOWN_WINDOW_SECONDS = 0.8
 TRACEROUTE_IP_RE = re.compile(r"^\s*\d+\s+(\d+\.\d+\.\d+\.\d+)")
 
 
@@ -441,7 +442,7 @@ def run_convergence_test(
         if not converged:
             error_msg = f"Convergence timed out after {req.timeout_seconds}s"
         elif req.restore:
-            min_down_window = min(0.8, req.timeout_seconds * 0.25)
+            min_down_window = min(MIN_DOWN_WINDOW_SECONDS, req.timeout_seconds * 0.25)
             remaining = (t0 + min_down_window) - time.monotonic()
             if remaining > 0:
                 time.sleep(remaining)
