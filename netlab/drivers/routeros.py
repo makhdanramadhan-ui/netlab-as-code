@@ -1,7 +1,7 @@
 import ssl
 from collections.abc import Iterator
 from contextlib import contextmanager
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_interface
 from typing import Any
 
 from librouteros import connect
@@ -78,17 +78,41 @@ class RouterOSDriver:
     def get_ospf_neighbors(self) -> list[OspfNeighbor]:
         with self._api() as api:
             rows = list(api.path("/routing/ospf/neighbor"))
+            addr_rows = list(api.path("/ip/address"))
+
+        iface_nets = []
+        for addr in addr_rows:
+            if addr.get("disabled"):
+                continue
+            cidr = str(addr.get("address", ""))
+            ifname = str(addr.get("interface", ""))
+            if cidr and ifname:
+                try:
+                    iface_nets.append((ip_interface(cidr).network, ifname))
+                except ValueError:
+                    continue
+
         neighbors: list[OspfNeighbor] = []
         for row in rows:
             raw_state = str(row.get("state", ""))
             state = "Full" if raw_state.lower() == "full" else raw_state
+            nbr_addr = str(row.get("address", ""))
             iface = str(row.get("interface", "")).split("%")[0]
+            if not iface and nbr_addr:
+                try:
+                    parsed_ip = ip_address(nbr_addr)
+                    for net, ifname in iface_nets:
+                        if parsed_ip in net:
+                            iface = ifname
+                            break
+                except ValueError:
+                    pass
             neighbors.append(
                 OspfNeighbor(
                     neighbor_id=str(row.get("router-id", "")),
                     state=state,
                     interface=iface,
-                    address=str(row.get("address", "")),
+                    address=nbr_addr,
                 )
             )
         return neighbors
