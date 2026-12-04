@@ -4,10 +4,33 @@
 
 ![netlab-as-code dashboard demo](docs/demo.gif)
 
-`netlab-as-code` defines a routed network lab as versioned source code so that topology creation, router configuration, and routing verification execute reproducibly in two stages:
+`netlab-as-code` defines multi-vendor routed, switched, firewall, and wireless networks as versioned YAML intent, then validates and deploys them in two stages:
 
-1. **Lab stage**: Build and verify configurations in an emulated containerlab topology running FRRouting (FRR) and MikroTik RouterOS CHR.
-2. **Device stage**: Preview (`make plan`), apply (`make apply`), and verify (`make verify`) the same vendor-neutral YAML intent against real MikroTik RouterOS devices over their management IP.
+1. **Lab stage**: Render configurations and run live routing, switching, firewall, failover, and expectation tests in an emulated Containerlab topology (FRRouting, MikroTik RouterOS CHR, OpenWrt, and Linux hosts).
+2. **Device stage**: Preview (`make plan`), apply with pre-change backup and automatic rollback (`make apply`), and verify (`make verify`) the same YAML intent against real devices over their management IP.
+
+## Features
+
+- **Multi-vendor routing and switching**: OSPF area 0, `/31` point-to-point links, router-on-a-stick 802.1Q subinterfaces, and VLAN bridge access/trunk ports across FRRouting, MikroTik RouterOS, and Cisco IOS / IOS XE rendering.
+- **Zone-based firewall with lockout guard**: Vendor-neutral `firewall.yml` rules render to `nftables` (`FRR`), `/ip firewall filter` (`RouterOS`), and extended IP ACLs (`Cisco IOS`), with pre-apply lockout validation (`validate_no_lockout`) for `admin_hosts`.
+- **Wireless configuration as code**: Vendor-neutral AP intent (`radios`, `vlans`, `ssids`, guest isolation, and redacted PSKs) renders to OpenWrt UCI and RouterOS `/interface wifi`.
+- **Safe device deployment**: `make plan`, `make apply` (with backup and automatic rollback on verification failure), and `make verify` for MikroTik RouterOS (API/API-SSL) and Cisco IOS (SSH/`netmiko`).
+- **User-defined labs and declarative expectations**: Self-contained `labs/<name>/` directories scaffolded with `make new-lab` and validated by Pydantic-checked `expectations.yml` (`reachability`, `paths`, `failover`, `vlans`).
+- **Packet Tracer and Cisco config import**: `make import-pkt` and `make import-config` convert `.pkt` files or Cisco `show running-config` directories into runnable `labs/<name>/` topologies with `IMPORT_REPORT.md`.
+- **Web dashboard**: FastAPI + React/Cytoscape UI (`make dashboard`) with Topology, Routing, Policy, Tests (with expectations), Control, and Chaos (selectable source/destination host failover measurement).
+
+## Verification Scope
+
+| Platform / Feature | How Verified | Honest Limits |
+| --- | --- | --- |
+| **FRR routing, OSPF, VLANs, `nftables`** | Live in CI (`lab-ci`, `branch-ci`) via Containerlab + `pytest` | Emulated containers (`FRR 10.7.1`); no physical FRR/Linux router tested |
+| **MikroTik RouterOS (routing, `bridge0` VLANs, firewall)** | Live in CI (`lab-ci`, `branch-ci`, `device-ci`) against RouterOS `7.18.2` CHR | CHR stand-in in Docker (`vrnetlab`); no physical MikroTik hardware tested |
+| **RouterOS device stage (`plan` / `apply` / `verify` / rollback)** | Live in CI (`device-ci`) against standalone CHR over management IP | Verified against CHR `7.18.2`, not physical hardware |
+| **Lockout guard (`validate_no_lockout`)** | Unit tests + live negative test in CI against RouterOS CHR | Not tested against physical hardware or Cisco IOS |
+| **Wireless (OpenWrt UCI & RouterOS `/interface wifi`)** | Live UCI apply + wired VLAN reachability (`ap1` in `lab-ci`); RouterOS schema/lint check | Radio and OTA association are not emulated in containers; OTA test runs only with real AP env vars |
+| **Cisco IOS / IOS XE (routing, switching, ACLs, SSH/rollback)** | Golden-file config tests, `ntc-templates` TextFSM parser fixtures, mocked SSH driver tests, `ansible-lint` | Not live-tested in CI or on physical/licensed Cisco hardware |
+| **User-defined labs (`sample`, `branch`, `new-lab`)** | `sample` (`lab-ci`) and `branch` (`branch-ci`) run live in CI; `expectations.yml` negative checks | Custom topologies require `frr`, `routeros`, or `openwrt` platforms |
+| **Import (`.pkt` and Cisco running-configs)** | Live in CI (`import-ci`): imports sample `.pkt` and Cisco configs, deploys, and runs `pytest` | Imported Cisco devices run as FRR or RouterOS containers, not Cisco IOS images |
 
 ## Topology
 
@@ -64,10 +87,10 @@ graph LR
 
 ## How It Works
 
-1. **Topology**: `labs/sample/topology.clab.yml` defines three FRR 10.7.1 router containers (`r1`, `r2`, `r4`), one MikroTik RouterOS 7.18.2 CHR VM via `vrnetlab` (`r3`, `kind: mikrotik_ros`), and five `network-multitool` host containers (`h1`-`h5`).
-2. **Configuration as data**: Per-router `platform`, interfaces, `/31` point-to-point addresses, loopbacks, and OSPF costs live in `labs/sample/host_vars/*.yml`. Ansible renders `templates/frr.conf.j2` for FRR nodes and `templates/routeros.rsc.j2` for RouterOS nodes from the same data.
-3. **Live state and tests**: `netlab` selects the `FrrDriver` (`docker exec vtysh`) or `RouterOSDriver` (`librouteros` over the RouterOS API, with optional API-SSL) from each router's `platform`. `pytest` runs generic routing/switching/firewall/wireless checks plus parametrized tests generated from `labs/<name>/expectations.yml`.
-4. **CI**: GitHub Actions runs on every push and pull request to `main` on `ubuntu-latest`: `build-chr` builds and caches the `vrnetlab` RouterOS 7.18.2 CHR image, `lab-ci` and `branch-ci` run the `sample` and `branch` topologies live (including negative VLAN and expectation checks), and `device-ci` exercises the device stage end-to-end against a standalone CHR reached only by management IP.
+1. **Topology**: `labs/sample/topology.clab.yml` defines three FRR 10.7.1 router containers (`r1`, `r2`, `r4`), two MikroTik RouterOS 7.18.2 CHR VMs via `vrnetlab` (`r3` router and `sw1` switch), one OpenWrt 23.05.5 AP container (`ap1`), and five `network-multitool` host containers (`h1`-`h5`).
+2. **Configuration as data**: Per-device `platform`, interfaces, `/31` point-to-point addresses, loopbacks, VLANs, wireless settings, and OSPF costs live in `labs/<name>/host_vars/*.yml`. Ansible renders `templates/frr.conf.j2` for FRR, `templates/routeros.rsc.j2` (and `netlab.routeros_deploy`) for RouterOS, `netlab.wireless` for OpenWrt/RouterOS APs, and `templates/cisco_ios.cfg.j2` for Cisco IOS.
+3. **Live state and tests**: `netlab` selects `FrrDriver` (`docker exec vtysh`), `RouterOSDriver` (`librouteros` over the RouterOS API, with optional API-SSL), or `CiscoIosDriver` (`netmiko` + `ntc-templates` over SSH) from each device's `platform`. `pytest` runs generic routing/switching/firewall/wireless checks plus parametrized tests generated from `labs/<name>/expectations.yml`.
+4. **CI**: GitHub Actions runs on every push and pull request to `main` on `ubuntu-latest`: `build-chr` builds and caches the `vrnetlab` RouterOS 7.18.2 CHR image, `lab-ci` and `branch-ci` run the `sample` and `branch` topologies live (including negative VLAN and expectation checks), `device-ci` exercises the device stage end-to-end against a standalone CHR reached only by management IP, and `import-ci` tests `.pkt` and Cisco running-config imports live in Containerlab.
 
 ## Requirements
 
@@ -177,9 +200,7 @@ Hosts with `platform: cisco_ios` use the same `labs/<name>/host_vars/` and `fire
 - **Deploying to real Cisco devices**:
   1. Set credentials in environment variables (`CISCO_IOS_USER`, `CISCO_IOS_PASSWORD`, and optional `CISCO_IOS_ENABLE_SECRET` / `CISCO_IOS_SSH_PORT`) and define the host under `ansible_connection: ansible.netcommon.network_cli` with `ansible_network_os: cisco.ios.ios` (see [`inventory/devices.example.yml`](inventory/devices.example.yml)).
   2. Run `make plan INVENTORY=<file>` (`cisco.ios.ios_config` in check mode with diff), `make apply INVENTORY=<file>` (saves `show running-config` to `backups/<host>-<timestamp>.cfg` and `flash:netlab-backup.cfg`, applies idempotently, and rolls back via `configure replace flash:netlab-backup.cfg force` if verification fails), and `make verify INVENTORY=<file>` (`netlab.drivers.cisco_ios.CiscoIosDriver` over SSH via `netmiko` + `ntc-templates`).
-- **Verification scope**:
-  - **Verified in CI**: golden-file tests of rendered router and switch configurations, unit tests of the Cisco IOS TextFSM parsers (`show ip ospf neighbor`, `show ip route`, `show interfaces`, `show vlan`, `show interfaces trunk`, `show mac address-table`) against recorded Cisco IOS outputs, mocked SSH driver/backup/rollback tests, and Ansible playbook syntax checks.
-  - **Requires a licensed image or physical hardware**: live SSH `plan`, `apply`, `verify`, and `configure replace` rollback are not run in public CI because Cisco virtual images are licensed.
+- **Verification scope**: Covered by golden-file tests, `ntc-templates` parser fixtures, mocked SSH driver/rollback tests, and `ansible-lint` in CI; live SSH `plan`, `apply`, `verify`, and `configure replace` rollback are not run in public CI (see [Verification Scope](#verification-scope)).
 - **Optional local live lab**:
   - [`labs/cisco-local/`](labs/cisco-local/) defines a 4-router topology with `r3` on `kind: cisco_iol` (skipped by CI).
   - [Cisco Modeling Labs - Free](https://developer.cisco.com/docs/modeling-labs/) ([sign-up](https://mkto.cisco.com/cml-free.html)) is a legal no-cost option (up to 5 active nodes) that includes IOL and IOSv reference platforms. Per Cisco's CML documentation, images bundled with CML or its refplat ISO are licensed only for use within Cisco Modeling Labs and must not be extracted for external use without a separate license; either point `inventory` at a node's management IP inside CML or supply a separately licensed image for containerlab (`cisco_iol` / `cisco_c8000v`).
@@ -192,12 +213,12 @@ The repository includes a FastAPI backend (`netlab.dashboard`) and a React/TypeS
 
 Pages:
 
-- **Topology**: Live Cytoscape graph of `r1`-`r4`, `sw1`, and `h1`-`h5` updated via `WS /ws/state` with node role/platform badges and port VLAN edge labels. Selecting a router shows interfaces and OSPF neighbors; selecting `sw1` shows bridge VLANs and port memberships; selecting a router-to-router link lets you toggle its state.
+- **Topology**: Live Cytoscape graph of `r1`-`r4`, `sw1`, `ap1`, and `h1`-`h5` updated via `WS /ws/state` with node role/platform badges, port VLAN edge labels, and a Wireless Access Points summary. Selecting a router shows interfaces and OSPF neighbors; selecting `sw1` shows bridge VLANs and port memberships; selecting a router-to-router link lets you toggle its state.
 - **Routing**: Router selector showing live OSPF neighbor adjacencies and the routing table, plus a switch VLAN and MAC table view (`GET /api/switches/{name}/vlans` and `GET /api/switches/{name}/mac-table`).
 - **Policy**: Displays the default policy, `admin_hosts`, ordered firewall rules, and the latest per-rule test result and observed outcome (`GET /api/policy`).
-- **Tests**: Runs `pytest` on `tests/test_routing.py`, `tests/test_switching.py`, and `tests/test_firewall.py`, streams live output over `WS /ws/jobs/{id}`, shows per-test pass/fail results, and lists persisted run history.
+- **Tests**: Runs `pytest` on `tests/test_routing.py`, `tests/test_switching.py`, `tests/test_firewall.py`, `tests/test_wireless.py`, and `tests/test_expectations.py`, streams live output over `WS /ws/jobs/{id}`, shows per-test pass/fail results, and lists persisted run history.
 - **Control**: Runs `make up`, `make deploy`, and `make down` with live job output and conflict protection when another lab operation is active.
-- **Chaos**: Measures OSPF failover convergence time for a link on the active `h1` to `h2` path, compares old and new paths, displays live link state changes, and records run history.
+- **Chaos**: Measures OSPF failover convergence time for a link on the active path between selectable source and destination hosts, compares old and new paths, displays live link state changes, and records run history.
 
 Build the UI if needed and start the server on `127.0.0.1:8080`:
 
@@ -325,14 +346,17 @@ Unmapped features (such as EIGRP, BGP, HSRP, NAT, DHCP server pools, port-securi
 │   └── devices.example.yml
 ├── labs/
 │   ├── branch/
+│   ├── cisco-local/
 │   └── sample/
 ├── netlab/
 │   ├── __init__.py
+│   ├── cisco_deploy.py
 │   ├── dashboard/
 │   ├── docker.py
 │   ├── drivers/
 │   ├── expectations.py
 │   ├── firewall.py
+│   ├── importer.py
 │   ├── inventory.py
 │   ├── lab.py
 │   ├── models.py
