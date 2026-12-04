@@ -205,14 +205,16 @@ jobs:
           if [ -e /dev/kvm ]; then
             kvm_flag="--device /dev/kvm"
           fi
-          docker network create --internal chr-data-1 || true
-          docker network create --internal chr-data-2 || true
+          for i in 1 2 3 4 5; do
+            docker network create --internal "chr-data-$i" || true
+          done
           docker run -d --name chr-device-test --privileged $kvm_flag \
             -e BOOT_DELAY=5 \
             vrnetlab/mikrotik_routeros:7.18.2 \
             --username admin --password admin --hostname r3 --connection-mode tc
-          docker network connect chr-data-1 chr-device-test
-          docker network connect chr-data-2 chr-device-test
+          for i in 1 2 3 4 5; do
+            docker network connect "chr-data-$i" chr-device-test
+          done
           chr_ip=$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' chr-device-test)
           echo "CHR_IP=$chr_ip" >> "$GITHUB_ENV"
           if ! uv run python -c "
@@ -351,4 +353,4 @@ jobs:
         if: always()
         run: |
           docker rm -f chr-device-test || true
-          docker network rm chr-data-1 chr-data-2 || true
+          docker network rm chr-data-1 chr-data-2 chr-data-3 chr-data-4 chr-data-5 || true

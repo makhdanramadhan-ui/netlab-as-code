@@ -21,8 +21,8 @@
       ansible.builtin.set_fact:
         backup_ts: "{{ lookup('pipe', 'date -u +%Y%m%dT%H%M%SZ') }}"
 
-- name: Backup and apply router configurations
-  hosts: routers
+- name: Backup and apply device configurations
+  hosts: all
   gather_facts: false
   vars:
     build_dir: "{{ (playbook_dir + '/../.build') | realpath }}"

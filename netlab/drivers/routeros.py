@@ -203,7 +203,7 @@ class RouterOSDriver:
             rows = list(api.path("/interface/bridge/vlan"))
         vlans: list[VlanEntry] = []
         for row in rows:
-            if row.get("disabled"):
+            if row.get("disabled") or row.get("dynamic"):
                 continue
             bridge = str(row.get("bridge", ""))
             raw_ids = str(row.get("vlan-ids", ""))
