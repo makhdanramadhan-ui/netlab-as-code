@@ -107,3 +107,10 @@
       delegate_to: localhost
       changed_when: "'changed' in ros_apply.stdout and 'unchanged' not in ros_apply.stdout"
       when: (platform | default('frr')) == 'routeros'
+
+    - name: Show RouterOS apply diff if changed
+      ansible.builtin.debug:
+        var: ros_apply.stderr_lines
+      when:
+        - (platform | default('frr')) == 'routeros'
+        - ros_apply.changed

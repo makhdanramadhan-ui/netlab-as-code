@@ -185,15 +185,13 @@ jobs:
           if [ -e /dev/kvm ]; then
             kvm_flag="--device /dev/kvm"
           fi
-          docker network create chr-data-1 || true
-          docker network create chr-data-2 || true
-          docker create --name chr-device-test --privileged $kvm_flag \
+          docker run -d --name chr-device-test --privileged $kvm_flag \
+            --entrypoint /bin/sh \
             vrnetlab/mikrotik_routeros:7.18.2 \
-            --username admin --password admin --hostname r3
-          docker network connect chr-data-1 chr-device-test
-          docker network connect chr-data-2 chr-device-test
-          docker start chr-device-test
-          chr_ip=$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' chr-device-test)
+            -c "ip link add eth1 type dummy && ip link set eth1 up && \
+            ip link add eth2 type dummy && ip link set eth2 up && \
+            exec python3 /launch.py --username admin --password admin --hostname r3 --connection-mode tc"
+          chr_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' chr-device-test)
           echo "CHR_IP=$chr_ip" >> "$GITHUB_ENV"
           uv run python -c "
           import socket, time, sys
@@ -277,6 +275,4 @@ jobs:
 
       - name: Remove standalone RouterOS CHR device
         if: always()
-        run: |
-          docker rm -f chr-device-test || true
-          docker network rm chr-data-1 chr-data-2 || true
+        run: docker rm -f chr-device-test || true
