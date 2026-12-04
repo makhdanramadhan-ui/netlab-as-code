@@ -19,6 +19,9 @@ interface {{ iface.name }}
 {% if iface.ospf_cost is defined %}
  ip ospf cost {{ iface.ospf_cost }}
 {% endif %}
+{% if not (iface.passive | default(false)) %}
+ ip ospf mtu-ignore
+{% endif %}
 !
 {% endfor %}
 router ospf
