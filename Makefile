@@ -1,4 +1,4 @@
-.PHONY: up deploy test down lint
+.PHONY: up deploy test down lint dashboard
 
 SUDO := $(shell [ $$(id -u) -eq 0 ] && echo "" || echo "sudo -E")
 
@@ -19,3 +19,6 @@ lint:
 	uv run ruff format --check .
 	uv run yamllint .
 	uv run ansible-lint
+
+dashboard:
+	uv run uvicorn netlab.dashboard.app:app --host 127.0.0.1 --port 8080

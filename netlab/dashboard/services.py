@@ -1,0 +1,483 @@
+import re
+import subprocess
+import time
+import uuid
+import xml.etree.ElementTree as ET
+from ipaddress import ip_interface
+from pathlib import Path
+
+from netlab.dashboard.db import DashboardDB
+from netlab.dashboard.errors import ApiError
+from netlab.dashboard.jobs import utc_now_iso
+from netlab.dashboard.schemas import (
+    ChaosRunSummary,
+    ConvergenceRequest,
+    ConvergenceResponse,
+    LabStatusResponse,
+    LinkActionResponse,
+    LinkEndpoint,
+    LinkStatus,
+    NextHopOut,
+    NodeStatus,
+    OspfNeighborOut,
+    PathSnapshot,
+    RouteEntryOut,
+    RouterNeighborsResponse,
+    RouterNeighborSummary,
+    RouterRoutesResponse,
+    StateSnapshotEvent,
+    TestCaseResult,
+)
+from netlab.dashboard.topology import LabGateway, TopologyLink
+
+TARGET_HOST_SRC = "h1"
+TARGET_HOST_IP = "10.1.4.10"
+TARGET_PREFIX = "10.1.4.0/24"
+PRIMARY_ROUTER = "r1"
+TRACEROUTE_IP_RE = re.compile(r"^\s*\d+\s+(\d+\.\d+\.\d+\.\d+)")
+
+
+def _safe_interfaces(gateway: LabGateway, node: str) -> dict[str, bool]:
+    try:
+        ifaces = gateway.get_interfaces(node)
+        return {name: state.oper_up for name, state in ifaces.items()}
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        return {}
+
+
+def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
+    topo_nodes = gateway.list_topology_nodes()
+    topo_links = gateway.list_topology_links()
+    router_names = set(gateway.load_routers().keys())
+
+    nodes: list[NodeStatus] = []
+    node_states: dict[str, str] = {}
+    for node in topo_nodes:
+        runtime = gateway.get_container_runtime(node.name)
+        node_states[node.name] = runtime.state
+        nodes.append(
+            NodeStatus(
+                name=node.name,
+                kind=node.kind,
+                image=node.image,
+                state=runtime.state,
+                management_ip=runtime.management_ip,
+            )
+        )
+
+    iface_cache: dict[str, dict[str, bool]] = {}
+    for r_name in router_names:
+        if node_states.get(r_name) == "running":
+            iface_cache[r_name] = _safe_interfaces(gateway, r_name)
+
+    links: list[LinkStatus] = []
+    for link in topo_links:
+        a_running = node_states.get(link.a_node) == "running"
+        b_running = node_states.get(link.b_node) == "running"
+        if not (a_running and b_running):
+            link_state: str = "unknown"
+        else:
+            checks: list[bool] = []
+            if link.a_node in router_names:
+                a_map = iface_cache.get(link.a_node, {})
+                if link.a_interface in a_map:
+                    checks.append(a_map[link.a_interface])
+            if link.b_node in router_names:
+                b_map = iface_cache.get(link.b_node, {})
+                if link.b_interface in b_map:
+                    checks.append(b_map[link.b_interface])
+            if not checks:
+                link_state = "unknown"
+            elif all(checks):
+                link_state = "up"
+            else:
+                link_state = "down"
+
+        links.append(
+            LinkStatus(
+                id=link.id,
+                endpoints=[
+                    LinkEndpoint(node=link.a_node, interface=link.a_interface),
+                    LinkEndpoint(node=link.b_node, interface=link.b_interface),
+                ],
+                state=link_state,  # type: ignore[arg-type]
+            )
+        )
+
+    running = bool(nodes) and all(n.state == "running" for n in nodes)
+    return LabStatusResponse(running=running, nodes=nodes, links=links)
+
+
+def build_state_snapshot(gateway: LabGateway) -> StateSnapshotEvent:
+    lab = build_lab_status(gateway)
+    router_names = sorted(gateway.load_routers().keys())
+    node_state_map = {n.name: n.state for n in lab.nodes}
+    summaries: list[RouterNeighborSummary] = []
+
+    for r_name in router_names:
+        if node_state_map.get(r_name) != "running":
+            summaries.append(
+                RouterNeighborSummary(router=r_name, full_count=0, total_count=0, neighbors=[])
+            )
+            continue
+        try:
+            raw_neighbors = gateway.get_ospf_neighbors(r_name)
+        except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+            raw_neighbors = []
+        out = [
+            OspfNeighborOut(
+                neighbor_id=n.neighbor_id,
+                state=n.state,
+                interface=n.interface,
+                address=n.address,
+            )
+            for n in raw_neighbors
+        ]
+        full_count = sum(1 for n in out if n.state.startswith("Full"))
+        summaries.append(
+            RouterNeighborSummary(
+                router=r_name,
+                full_count=full_count,
+                total_count=len(out),
+                neighbors=out,
+            )
+        )
+
+    return StateSnapshotEvent(
+        running=lab.running,
+        nodes=lab.nodes,
+        links=lab.links,
+        neighbors=summaries,
+    )
+
+
+def _validate_router(gateway: LabGateway, name: str) -> None:
+    routers = gateway.load_routers()
+    if name not in routers:
+        raise ApiError(
+            404,
+            "router_not_found",
+            f"Unknown router '{name}'",
+            details={"known_routers": sorted(routers.keys())},
+        )
+
+
+def get_router_neighbors(gateway: LabGateway, name: str) -> RouterNeighborsResponse:
+    _validate_router(gateway, name)
+    try:
+        neighbors = gateway.get_ospf_neighbors(name)
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError) as exc:
+        raise ApiError(
+            503,
+            "router_unreachable",
+            f"Failed to query OSPF neighbors on '{name}'",
+            details={"reason": str(exc)},
+        ) from exc
+    return RouterNeighborsResponse(
+        router=name,
+        neighbors=[
+            OspfNeighborOut(
+                neighbor_id=n.neighbor_id,
+                state=n.state,
+                interface=n.interface,
+                address=n.address,
+            )
+            for n in neighbors
+        ],
+    )
+
+
+def get_router_routes(gateway: LabGateway, name: str) -> RouterRoutesResponse:
+    _validate_router(gateway, name)
+    try:
+        routes = gateway.get_routes(name)
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError) as exc:
+        raise ApiError(
+            503,
+            "router_unreachable",
+            f"Failed to query routes on '{name}'",
+            details={"reason": str(exc)},
+        ) from exc
+    out: dict[str, list[RouteEntryOut]] = {}
+    for prefix, entries in routes.items():
+        out[prefix] = [
+            RouteEntryOut(
+                prefix=entry.prefix,
+                protocol=entry.protocol,
+                selected=entry.selected,
+                metric=entry.metric,
+                nexthops=[
+                    NextHopOut(ip=nh.ip, interface=nh.interface, active=nh.active)
+                    for nh in entry.nexthops
+                ],
+            )
+            for entry in entries
+        ]
+    return RouterRoutesResponse(router=name, routes=out)
+
+
+def _find_link(gateway: LabGateway, link_id: str) -> TopologyLink:
+    links = gateway.list_topology_links()
+    for link in links:
+        if link.id == link_id:
+            return link
+    raise ApiError(
+        404,
+        "link_not_found",
+        f"Unknown link '{link_id}'",
+        details={"known_links": [link.id for link in links]},
+    )
+
+
+def set_link_action(gateway: LabGateway, link_id: str, up: bool) -> LinkActionResponse:
+    link = _find_link(gateway, link_id)
+    router_names = set(gateway.load_routers().keys())
+    if link.a_node in router_names:
+        target_node, target_iface = link.a_node, link.a_interface
+    elif link.b_node in router_names:
+        target_node, target_iface = link.b_node, link.b_interface
+    else:
+        raise ApiError(
+            400,
+            "invalid_link",
+            f"Link '{link_id}' has no router endpoint",
+        )
+    try:
+        gateway.set_link_state(target_node, target_iface, up=up)
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError) as exc:
+        raise ApiError(
+            503,
+            "link_command_failed",
+            f"Failed to set link '{link_id}' {'up' if up else 'down'}",
+            details={"reason": str(exc)},
+        ) from exc
+    action = "up" if up else "down"
+    return LinkActionResponse(
+        link_id=link_id,
+        node=target_node,
+        interface=target_iface,
+        action=action,
+        state=action,
+    )
+
+
+def _selected_nexthops(
+    gateway: LabGateway, router: str, prefix: str
+) -> list[tuple[str | None, str]]:
+    routes = gateway.get_routes(router)
+    result: list[tuple[str | None, str]] = []
+    for entry in routes.get(prefix, []):
+        if entry.selected:
+            for nh in entry.nexthops:
+                if nh.active:
+                    result.append((nh.ip, nh.interface))
+    return result
+
+
+def _parse_traceroute_hops(output: str) -> list[str]:
+    hops: list[str] = []
+    for line in output.splitlines():
+        match = TRACEROUTE_IP_RE.match(line)
+        if match:
+            hops.append(match.group(1))
+    return hops
+
+
+def _capture_path(gateway: LabGateway, router: str = PRIMARY_ROUTER) -> PathSnapshot:
+    nexthops = [ip for ip, _ in _selected_nexthops(gateway, router, TARGET_PREFIX) if ip]
+    trace_out = gateway.traceroute(TARGET_HOST_SRC, TARGET_HOST_IP)
+    return PathSnapshot(
+        router=router,
+        prefix=TARGET_PREFIX,
+        nexthops=nexthops,
+        traceroute_hops=_parse_traceroute_hops(trace_out),
+    )
+
+
+def _router_interface_ip(gateway: LabGateway, router_name: str, iface_name: str) -> str | None:
+    router = gateway.load_routers().get(router_name)
+    if router is None:
+        return None
+    for iface in router.interfaces:
+        if iface.name == iface_name:
+            return str(ip_interface(iface.address).ip)
+    return None
+
+
+def run_convergence_test(
+    gateway: LabGateway,
+    db: DashboardDB,
+    req: ConvergenceRequest,
+) -> ConvergenceResponse:
+    link = _find_link(gateway, req.link_id)
+    routers = gateway.load_routers()
+    if link.a_node not in routers or link.b_node not in routers:
+        raise ApiError(
+            400,
+            "invalid_link",
+            f"Link '{req.link_id}' must connect two routers for convergence testing",
+        )
+
+    created_at = utc_now_iso()
+    run_id = uuid.uuid4().hex[:12]
+    old_path = _capture_path(gateway, PRIMARY_ROUTER)
+    b_ip = _router_interface_ip(gateway, link.b_node, link.b_interface)
+    b_router_id = routers[link.b_node].router_id
+
+    t0 = time.monotonic()
+    gateway.set_link_state(link.a_node, link.a_interface, up=False)
+
+    converged = False
+    convergence_ms: float | None = None
+    new_path: PathSnapshot | None = None
+    restored = False
+    error_msg: str | None = None
+
+    try:
+        deadline = t0 + req.timeout_seconds
+        while time.monotonic() <= deadline:
+            a_nexthops = _selected_nexthops(gateway, link.a_node, TARGET_PREFIX)
+            uses_failed_link = any(
+                iface == link.a_interface or (b_ip is not None and ip == b_ip)
+                for ip, iface in a_nexthops
+            )
+            primary_nexthops = (
+                a_nexthops
+                if link.a_node == PRIMARY_ROUTER
+                else _selected_nexthops(gateway, PRIMARY_ROUTER, TARGET_PREFIX)
+            )
+            if not uses_failed_link and primary_nexthops:
+                if gateway.ping(TARGET_HOST_SRC, TARGET_HOST_IP, count=1, timeout=1):
+                    convergence_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                    converged = True
+                    new_path = _capture_path(gateway, PRIMARY_ROUTER)
+                    break
+            time.sleep(0.25)
+
+        if not converged:
+            error_msg = f"Convergence timed out after {req.timeout_seconds}s"
+    finally:
+        if req.restore:
+            try:
+                gateway.set_link_state(link.a_node, link.a_interface, up=True)
+                restore_deadline = time.monotonic() + req.timeout_seconds
+                while time.monotonic() <= restore_deadline:
+                    neighbors = gateway.get_ospf_neighbors(link.a_node)
+                    adj_full = any(
+                        n.neighbor_id == b_router_id
+                        and n.interface == link.a_interface
+                        and n.state.startswith("Full")
+                        for n in neighbors
+                    )
+                    current_ips = [
+                        ip
+                        for ip, _ in _selected_nexthops(gateway, PRIMARY_ROUTER, TARGET_PREFIX)
+                        if ip
+                    ]
+                    path_restored = not old_path.nexthops or set(current_ips) == set(
+                        old_path.nexthops
+                    )
+                    if adj_full and path_restored:
+                        restored = True
+                        break
+                    time.sleep(0.25)
+            except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+                restored = False
+
+    finished_at = utc_now_iso()
+    status = "succeeded" if converged else "timeout"
+    summary = ChaosRunSummary(
+        id=run_id,
+        link_id=req.link_id,
+        status=status,  # type: ignore[arg-type]
+        convergence_ms=convergence_ms,
+        old_path=old_path,
+        new_path=new_path,
+        restored=restored,
+        error=error_msg,
+        created_at=created_at,
+        finished_at=finished_at,
+    )
+    db.save_chaos_run(summary)
+
+    if not converged:
+        raise ApiError(
+            504,
+            "convergence_timeout",
+            error_msg or "Convergence timed out",
+            details={"run_id": run_id, "link_id": req.link_id, "restored": restored},
+        )
+
+    return ConvergenceResponse(
+        id=run_id,
+        link_id=req.link_id,
+        status="succeeded",
+        convergence_ms=convergence_ms,
+        old_path=old_path,
+        new_path=new_path,
+        restored=restored,
+        created_at=created_at,
+        finished_at=finished_at,
+    )
+
+
+def parse_junit_xml(
+    xml_path: Path,
+) -> tuple[int, int, int, int, float, list[TestCaseResult]]:
+    tree = ET.parse(xml_path)
+    root = tree.getroot()
+    suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+
+    cases: list[TestCaseResult] = []
+    total = 0
+    passed = 0
+    failed = 0
+    skipped = 0
+    total_time_s = 0.0
+
+    for suite in suites:
+        total_time_s += float(suite.attrib.get("time", "0") or "0")
+        for tc in suite.findall("testcase"):
+            total += 1
+            name = tc.attrib.get("name", "")
+            classname = tc.attrib.get("classname", "")
+            nodeid = f"{classname}::{name}" if classname else name
+            duration_ms = round(float(tc.attrib.get("time", "0") or "0") * 1000.0, 2)
+
+            failure_el = tc.find("failure")
+            error_el = tc.find("error")
+            skipped_el = tc.find("skipped")
+
+            if failure_el is not None:
+                outcome = "failed"
+                failed += 1
+                message = (
+                    failure_el.attrib.get("message") or (failure_el.text or "").strip() or None
+                )
+            elif error_el is not None:
+                outcome = "error"
+                failed += 1
+                message = error_el.attrib.get("message") or (error_el.text or "").strip() or None
+            elif skipped_el is not None:
+                outcome = "skipped"
+                skipped += 1
+                message = (
+                    skipped_el.attrib.get("message") or (skipped_el.text or "").strip() or None
+                )
+            else:
+                outcome = "passed"
+                passed += 1
+                message = None
+
+            cases.append(
+                TestCaseResult(
+                    nodeid=nodeid,
+                    name=name,
+                    classname=classname,
+                    outcome=outcome,  # type: ignore[arg-type]
+                    duration_ms=duration_ms,
+                    message=message,
+                )
+            )
+
+    return total, passed, failed, skipped, round(total_time_s * 1000.0, 2), cases

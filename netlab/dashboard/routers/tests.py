@@ -1,0 +1,90 @@
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, status
+
+from netlab.dashboard.deps import DbDep, JobsDep
+from netlab.dashboard.errors import ApiError
+from netlab.dashboard.jobs import DEFAULT_REPO_ROOT, utc_now_iso
+from netlab.dashboard.schemas import (
+    ErrorResponse,
+    JobAcceptedResponse,
+    TestRunDetail,
+    TestRunsListResponse,
+)
+from netlab.dashboard.services import parse_junit_xml
+
+router = APIRouter(prefix="/api/tests", tags=["tests"])
+
+
+@router.post(
+    "/run",
+    response_model=JobAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def run_tests(jobs: JobsDep, db: DbDep) -> JobAcceptedResponse:
+    run_id = uuid.uuid4().hex[:12]
+    build_dir = DEFAULT_REPO_ROOT / ".build"
+    build_dir.mkdir(parents=True, exist_ok=True)
+    xml_path = build_dir / f"junit-{run_id}.xml"
+
+    def on_complete(exit_code: int, _lines: list[str]) -> None:
+        finished_at = utc_now_iso()
+        if xml_path.exists():
+            try:
+                total, passed, failed, skipped, duration_ms, cases = parse_junit_xml(xml_path)
+                run_status = "passed" if failed == 0 and exit_code == 0 else "failed"
+                db.complete_test_run(
+                    run_id=run_id,
+                    status=run_status,
+                    finished_at=finished_at,
+                    total=total,
+                    passed=passed,
+                    failed=failed,
+                    skipped=skipped,
+                    duration_ms=duration_ms,
+                    cases=cases,
+                )
+            finally:
+                xml_path.unlink(missing_ok=True)
+        else:
+            db.complete_test_run(
+                run_id=run_id,
+                status="error",
+                finished_at=finished_at,
+                total=0,
+                passed=0,
+                failed=0,
+                skipped=0,
+                duration_ms=None,
+                cases=[],
+            )
+
+    cmd: list[str] = [
+        "uv",
+        "run",
+        "pytest",
+        "-v",
+        "tests/test_routing.py",
+        f"--junitxml={Path('.build') / f'junit-{run_id}.xml'}",
+    ]
+    job = jobs.start_job("tests_run", cmd, mutating=False, on_complete=on_complete)
+    db.create_test_run(run_id=run_id, job_id=job.id, started_at=job.created_at)
+    return JobAcceptedResponse(job_id=job.id, kind=job.kind, status=job.status, run_id=run_id)
+
+
+@router.get("/runs", response_model=TestRunsListResponse)
+def list_test_runs(db: DbDep) -> TestRunsListResponse:
+    return TestRunsListResponse(runs=db.list_test_runs())
+
+
+@router.get(
+    "/runs/{run_id}",
+    response_model=TestRunDetail,
+    responses={404: {"model": ErrorResponse}},
+)
+def read_test_run(run_id: str, db: DbDep) -> TestRunDetail:
+    run = db.get_test_run(run_id)
+    if run is None:
+        raise ApiError(404, "test_run_not_found", f"Test run '{run_id}' not found")
+    return run

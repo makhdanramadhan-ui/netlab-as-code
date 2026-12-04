@@ -5,13 +5,16 @@ description = "Routed network lab as code with containerlab, Ansible, FRR, and p
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "fastapi>=0.165.1",
     "pyyaml==6.0.2",
+    "uvicorn[standard]>=0.55.0",
 ]
 
 [dependency-groups]
 dev = [
     "ansible-core==2.18.4",
     "ansible-lint==25.2.1",
+    "httpx>=0.29.0",
     "pytest==8.3.5",
     "ruff==0.11.4",
     "yamllint==1.37.0",

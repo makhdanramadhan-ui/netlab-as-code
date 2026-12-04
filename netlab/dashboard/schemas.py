@@ -1,0 +1,187 @@
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+JobKind = Literal["lab_up", "lab_deploy", "lab_down", "tests_run"]
+JobStatus = Literal["queued", "running", "succeeded", "failed"]
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorDetail
+
+
+class NodeStatus(BaseModel):
+    name: str
+    kind: str
+    image: str
+    state: str
+    management_ip: str | None = None
+
+
+class LinkEndpoint(BaseModel):
+    node: str
+    interface: str
+
+
+class LinkStatus(BaseModel):
+    id: str
+    endpoints: list[LinkEndpoint]
+    state: Literal["up", "down", "unknown"]
+
+
+class LabStatusResponse(BaseModel):
+    running: bool
+    nodes: list[NodeStatus]
+    links: list[LinkStatus]
+
+
+class OspfNeighborOut(BaseModel):
+    neighbor_id: str
+    state: str
+    interface: str
+    address: str
+
+
+class RouterNeighborsResponse(BaseModel):
+    router: str
+    neighbors: list[OspfNeighborOut]
+
+
+class NextHopOut(BaseModel):
+    ip: str | None = None
+    interface: str
+    active: bool
+
+
+class RouteEntryOut(BaseModel):
+    prefix: str
+    protocol: str
+    selected: bool
+    metric: int
+    nexthops: list[NextHopOut]
+
+
+class RouterRoutesResponse(BaseModel):
+    router: str
+    routes: dict[str, list[RouteEntryOut]]
+
+
+class LinkActionResponse(BaseModel):
+    link_id: str
+    node: str
+    interface: str
+    action: Literal["up", "down"]
+    state: Literal["up", "down"]
+
+
+class JobAcceptedResponse(BaseModel):
+    job_id: str
+    kind: JobKind
+    status: JobStatus
+    run_id: str | None = None
+
+
+class JobDetailResponse(BaseModel):
+    id: str
+    kind: JobKind
+    status: JobStatus
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None
+    exit_code: int | None = None
+    error: str | None = None
+    output_lines: list[str] = Field(default_factory=list)
+
+
+class TestCaseResult(BaseModel):
+    nodeid: str
+    name: str
+    classname: str
+    outcome: Literal["passed", "failed", "skipped", "error"]
+    duration_ms: float
+    message: str | None = None
+
+
+class TestRunSummary(BaseModel):
+    id: str
+    job_id: str
+    status: Literal["running", "passed", "failed", "error"]
+    started_at: str
+    finished_at: str | None = None
+    total: int
+    passed: int
+    failed: int
+    skipped: int
+    duration_ms: float | None = None
+
+
+class TestRunDetail(TestRunSummary):
+    tests: list[TestCaseResult]
+
+
+class TestRunsListResponse(BaseModel):
+    runs: list[TestRunSummary]
+
+
+class ConvergenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    link_id: str
+    restore: bool = True
+    timeout_seconds: float = Field(default=45.0, ge=1.0, le=120.0)
+
+
+class PathSnapshot(BaseModel):
+    router: str
+    prefix: str
+    nexthops: list[str]
+    traceroute_hops: list[str]
+
+
+class ConvergenceResponse(BaseModel):
+    id: str
+    link_id: str
+    status: Literal["succeeded", "timeout", "failed"]
+    convergence_ms: float | None = None
+    old_path: PathSnapshot
+    new_path: PathSnapshot | None = None
+    restored: bool
+    created_at: str
+    finished_at: str
+
+
+class ChaosRunSummary(BaseModel):
+    id: str
+    link_id: str
+    status: Literal["succeeded", "timeout", "failed"]
+    convergence_ms: float | None = None
+    old_path: PathSnapshot
+    new_path: PathSnapshot | None = None
+    restored: bool
+    error: str | None = None
+    created_at: str
+    finished_at: str
+
+
+class ChaosRunsListResponse(BaseModel):
+    runs: list[ChaosRunSummary]
+
+
+class RouterNeighborSummary(BaseModel):
+    router: str
+    full_count: int
+    total_count: int
+    neighbors: list[OspfNeighborOut]
+
+
+class StateSnapshotEvent(BaseModel):
+    running: bool
+    nodes: list[NodeStatus]
+    links: list[LinkStatus]
+    neighbors: list[RouterNeighborSummary]

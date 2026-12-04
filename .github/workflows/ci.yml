@@ -31,6 +31,9 @@ jobs:
       - name: Run linters
         run: make lint
 
+      - name: Run API unit tests
+        run: uv run pytest tests/api -v
+
       - name: Deploy containerlab topology
         run: make up
 
@@ -46,6 +49,9 @@ jobs:
             echo "Second deploy reported changes"
             exit 1
           fi
+
+      - name: Run dashboard API live smoke check
+        run: uv run python scripts/ci_smoke.py
 
       - name: Run routing tests
         run: make test
