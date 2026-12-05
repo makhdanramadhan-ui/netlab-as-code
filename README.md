@@ -27,7 +27,7 @@
 ## Features
 
 - **Multi-vendor routing and switching**: OSPF area 0, `/31` point-to-point links, router-on-a-stick 802.1Q subinterfaces, and VLAN bridge access/trunk ports across FRRouting, MikroTik RouterOS, and Cisco IOS / IOS XE rendering.
-- **BFD-assisted OSPF failover**: Optional per-interface BFD intent (100 ms receive/transmit, multiplier 3 by default) renders for FRR, RouterOS 7, and Cisco IOS; sample and branch enable it only on FRR-to-FRR links.
+- **BFD-assisted OSPF failover and fast SPF timers**: Optional per-interface BFD intent (100 ms receive/transmit, multiplier 3 by default) renders for FRR, RouterOS 7, and Cisco IOS (sample and branch enable it on FRR-to-FRR links); BFD speeds up detection of silent failures where a peer remains alive on the wire without forwarding, while link-down cuts are detected immediately by carrier loss. Vendor-neutral OSPF `spf_throttle` (`0 / 50 / 500 ms`) and LSA timers (`500 ms` throttle, `100 ms` min-arrival) render for FRR and Cisco IOS for consistent sub-second convergence.
 - **Zone-based firewall with lockout guard**: Vendor-neutral `firewall.yml` rules render to `nftables` (`FRR`), `/ip firewall filter` (`RouterOS`), and extended IP ACLs (`Cisco IOS`), with pre-apply lockout validation (`validate_no_lockout`) for `admin_hosts`.
 - **Wireless configuration as code**: Vendor-neutral AP intent (`radios`, `vlans`, `ssids`, guest isolation, and redacted PSKs) renders to OpenWrt UCI and RouterOS `/interface wifi`.
 - **Safe device deployment**: `make plan`, `make apply` (with backup and automatic rollback on verification failure), and `make verify` for MikroTik RouterOS (API/API-SSL) and Cisco IOS (SSH/`netmiko`).
@@ -40,7 +40,7 @@
 | Platform / Feature | How Verified | Honest Limits |
 | --- | --- | --- |
 | **FRR routing, OSPF, VLANs, `nftables`** | Live in CI (`lab-ci`, `branch-ci`) via Containerlab + `pytest` | Emulated containers (`FRR 10.7.1`); no physical FRR/Linux router tested |
-| **OSPF BFD** | Live in CI (`branch-ci`): BFD sessions reach Up on FRR-to-FRR links; Cisco config is golden-file tested | RouterOS 7.18.2 CHR accepted BFD configuration but formed no sessions, so sample and branch do not enable BFD on RouterOS links |
+| **OSPF BFD** | Live in CI (`branch-ci`): BFD sessions reach Up on FRR-to-FRR links; Cisco config is golden-file tested | RouterOS 7.18.2 CHR accepted BFD configuration but formed no sessions, so sample and branch do not enable BFD on RouterOS links; RouterOS 7 `/routing/ospf/instance` does not expose SPF throttle or LSA arrival timer knobs |
 | **MikroTik RouterOS (routing, `bridge0` VLANs, firewall)** | Live in CI (`lab-ci`, `branch-ci`, `device-ci`) against RouterOS `7.18.2` CHR | CHR stand-in in Docker (`vrnetlab`); no physical MikroTik hardware tested |
 | **RouterOS device stage (`plan` / `apply` / `verify` / rollback)** | Live in CI (`device-ci`) against standalone CHR over management IP | Verified against CHR `7.18.2`, not physical hardware |
 | **Lockout guard (`validate_no_lockout`)** | Unit tests + live negative test in CI against RouterOS CHR | Not tested against physical hardware or Cisco IOS |
@@ -227,7 +227,7 @@ Hosts with `platform: cisco_ios` use the same `labs/<name>/host_vars/` and `fire
 
 ## Dashboard
 
-The repository includes a FastAPI backend (`netlab.dashboard`) and a React/TypeScript web UI (`web/`) served as static files from the same process. It exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. Convergence time depends on recent topology changes: CI runs measured `236.44 ms` on a freshly converged lab and `5523.79 ms` immediately after the failover test suite, on the same `r1-eth1--r2-eth1` link.
+The repository includes a FastAPI backend (`netlab.dashboard`) and a React/TypeScript web UI (`web/`) served as static files from the same process. It exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. With `spf_throttle` (`0 / 50 / 500 ms`) and LSA timers (`500 ms` throttle, `100 ms` min-arrival) enabled, CI runs measured `184.00 ms` on a freshly converged lab and `131.49 ms` immediately after the failover test suite on `r1-eth1--r2-eth1`.
 
 ![netlab-as-code dashboard topology view](docs/dashboard.png)
 

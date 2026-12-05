@@ -58,7 +58,7 @@ failover:
     dst: h2
     cut_link: r1-eth1--r2-eth1
     expected_path: [r1, r3, r4]
-    max_convergence_s: 15.0
+    max_convergence_s: 5.0
 
 vlans:
   - {host: h1, switch: sw1, port: ether3, vlan_id: 10, gateway: 10.1.1.1}
