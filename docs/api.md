@@ -578,7 +578,7 @@ Lists editable lab files (`topology.clab.yml`, `host_vars/*.yml`, `firewall.yml`
 
 ### `PUT /api/labs/{name}/positions`
 
-Persists node coordinates into `labs/{name}/expectations.yml` under `positions:` using round-trip YAML (preserving existing keys, ordering, and comments) via atomic write, and notifies active WebSocket subscribers if `{name}` is the active lab. Partial payloads merge with existing `positions` entries.
+Persists node coordinates into `labs/{name}/expectations.yml` under `positions:` using round-trip YAML (preserving existing keys, ordering, and comments) via atomic write, and notifies active WebSocket subscribers if `{name}` is the active lab. Partial payloads merge with existing `positions` entries, and the response returns the complete merged map.
 
 Request body:
 
@@ -605,6 +605,7 @@ Errors:
 - `404 lab_not_found`: lab does not exist.
 - `422 unknown_node`: one or more keys in `positions` are not present in `topology.clab.yml` (`details.unknown_nodes`, `details.known_nodes`).
 - `422 validation_error`: invalid payload shape or non-numeric coordinates.
+- `422 invalid_positions`: the merged `expectations.yml` fails validation by the existing Pydantic expectations model.
 
 ### `DELETE /api/labs/{name}/positions`
 

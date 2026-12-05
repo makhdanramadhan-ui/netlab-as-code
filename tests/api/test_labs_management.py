@@ -372,6 +372,7 @@ def test_dashboard_non_default_port_prints_url(
 def test_lab_positions_put_merge_delete_and_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("NETLAB_LAB", "sample")
     monkeypatch.setattr(lab_store, "list_running_containers", lambda: set())
     labs_dir = _seed_labs(tmp_path)
     exp_path = labs_dir / "sample" / "expectations.yml"

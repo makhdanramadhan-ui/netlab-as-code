@@ -143,10 +143,13 @@ class RouterOSDriver:
                 raw_state = (
                     "up" if (not row.get("inactive") and not row.get("disabled")) else "down"
                 )
+            raw_peer = str(row.get("remote-address") or row.get("address") or "")
+            peer, _, peer_iface = raw_peer.partition("%")
+            iface = str(row.get("interface", "")).split("%")[0] or peer_iface
             peers.append(
                 BfdPeer(
-                    interface=str(row.get("interface", "")),
-                    peer=str(row.get("remote-address") or row.get("address") or ""),
+                    interface=iface,
+                    peer=peer,
                     status=raw_state,
                 )
             )

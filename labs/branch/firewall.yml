@@ -59,6 +59,14 @@ rules:
     protocol: ospf
     action: accept
     description: Allow OSPF control plane
+  - id: allow-core-bfd
+    chain: input
+    src_zone: core
+    dst_zone: self
+    protocol: udp
+    port: "3784-3785"
+    action: accept
+    description: Allow BFD on core router-to-router links
   - id: allow-branch-icmp
     chain: forward
     src_zone: branches

@@ -268,7 +268,7 @@ def test_bfd_routeros_and_frr_rendering_and_driver(monkeypatch) -> None:
 
     store["/routing/bfd/session"] = [
         {"interface": "ether2", "remote-address": "10.0.0.2", "state": "up"},
-        {"interface": "ether3", "remote-address": "10.0.0.7", "state": "up"},
+        {"remote-address": "10.0.0.7%ether3", "state": "up"},
     ]
     monkeypatch.setattr("netlab.drivers.routeros.connect", lambda **kwargs: _FakeApi(store))
     ros_drv = RouterOSDriver("127.0.0.1", "admin", "admin")

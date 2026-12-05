@@ -102,6 +102,8 @@ def test_routing_table_reachability(
 
 
 def test_bfd_sessions_up(routers: dict[str, RouterSpec]) -> None:
+    if len(routers) <= 1:
+        pytest.skip("Standalone single-device inventory has no BFD peers")
     expected_links: list[tuple[str, str]] = [
         (router_name, iface.name)
         for router_name, spec in routers.items()

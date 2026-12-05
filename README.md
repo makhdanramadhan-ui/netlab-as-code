@@ -317,8 +317,10 @@ make down LAB=branch
 
 ### Current limits
 
-- Supported platforms in `host_vars` are `frr`, `routeros`, and `openwrt`; hosts in `topology.clab.yml` are expected to provide `ping`, `nc`, and `traceroute` (as in `network-multitool`).
+- Supported `host_vars` platforms are `frr`, `routeros`, `openwrt`, and `cisco_ios`; Cisco configuration is rendered but not live-tested in CI. Hosts in `topology.clab.yml` are expected to provide `ping`, `nc`, and `traceroute` (as in `network-multitool`).
 - If `positions` is omitted (or partial), the dashboard falls back to a deterministic Cytoscape `cose` layout rather than saving manual drag coordinates back to disk.
+- External device inventories need `all.vars.netlab_lab` or an explicit `LAB=<name>` for `plan`, `apply`, and `verify`; they never silently select `sample`.
+- FRR BFD requires `bfdd` enabled when its container starts. Changing `labs/<name>/daemons` does not activate BFD in running FRR containers; it takes effect on their next start.
 
 ## Import from Packet Tracer or Cisco configs
 

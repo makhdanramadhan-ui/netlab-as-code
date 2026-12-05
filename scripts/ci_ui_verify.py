@@ -441,6 +441,7 @@ def main() -> int:
             ).inner_text()
             if "ms" not in convergence_text:
                 raise AssertionError(f"Unexpected convergence text: {convergence_text}")
+            print(f"CI Chaos measurement (r1-eth1--r2-eth1): {convergence_text}")
 
             chaos_page.wait_for_timeout(2000)
             chaos_page.screenshot(path=str(ARTIFACTS_DIR / "chaos-1440x900.png"), full_page=True)

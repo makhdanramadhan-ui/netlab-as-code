@@ -149,8 +149,12 @@ def resolve_lab_for_inventory(
             "inventory or pass LAB=<name>."
         )
 
-    lab_root = base_labs_dir / chosen
-    if not lab_root.is_dir():
+    lab_root = (base_labs_dir / chosen).resolve()
+    if (
+        chosen != lab_root.name
+        or lab_root.parent != base_labs_dir
+        or not lab_root.is_dir()
+    ):
         raise ValueError(f"Lab '{chosen}' does not exist under {base_labs_dir}")
     return chosen
 

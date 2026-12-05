@@ -58,6 +58,8 @@ def test_unknown_lab_in_inventory_or_cli_fails(
 
     with pytest.raises(ValueError, match="does not exist"):
         resolve_lab_for_inventory(ext_inv, labs_dir=labs_dir)
+    with pytest.raises(ValueError, match="does not exist"):
+        resolve_lab_for_inventory(ext_inv, lab="../labs/sample", labs_dir=labs_dir)
 
     rc = lab_cli_main(["--inventory", "inventory/devices.example.yml"])
     assert rc == 0
