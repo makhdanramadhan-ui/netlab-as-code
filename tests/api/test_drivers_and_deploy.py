@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 from netlab.drivers.frr import FrrDriver
@@ -241,8 +242,10 @@ def test_bfd_routeros_and_frr_rendering_and_driver(monkeypatch) -> None:
     assert routers["r1"].interfaces[0].bfd == BfdSpec(
         enabled=True, min_rx_ms=100, min_tx_ms=100, multiplier=3
     )
-    assert routers["r3"].interfaces[0].bfd == BfdSpec(
-        enabled=True, min_rx_ms=100, min_tx_ms=100, multiplier=3
+    assert routers["r3"].interfaces[0].bfd is None
+    ros_bfd = replace(
+        routers["r3"],
+        interfaces=tuple(replace(iface, bfd=BfdSpec()) for iface in routers["r3"].interfaces),
     )
 
     r1_vars = yaml.safe_load(Path("labs/sample/host_vars/r1.yml").read_text(encoding="utf-8"))
@@ -258,7 +261,7 @@ def test_bfd_routeros_and_frr_rendering_and_driver(monkeypatch) -> None:
 
     store: dict[str, list[dict[str, object]]] = {}
     api = _FakeApi(store)
-    desired = desired_records(routers["r3"])
+    desired = desired_records(ros_bfd)
     assert desired["/routing bfd configuration"] == [
         {"interfaces": "ether2", "min-rx": "100ms", "min-tx": "100ms", "multiplier": 3},
         {"interfaces": "ether3", "min-rx": "100ms", "min-tx": "100ms", "multiplier": 3},

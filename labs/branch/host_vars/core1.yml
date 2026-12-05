@@ -17,4 +17,3 @@ interfaces:
     address: 10.10.0.4/31
     ospf_network: point-to-point
     ospf_cost: 10
-    bfd: true

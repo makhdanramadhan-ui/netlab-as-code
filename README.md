@@ -27,6 +27,7 @@
 ## Features
 
 - **Multi-vendor routing and switching**: OSPF area 0, `/31` point-to-point links, router-on-a-stick 802.1Q subinterfaces, and VLAN bridge access/trunk ports across FRRouting, MikroTik RouterOS, and Cisco IOS / IOS XE rendering.
+- **BFD-assisted OSPF failover**: Optional per-interface BFD intent (100 ms receive/transmit, multiplier 3 by default) renders for FRR, RouterOS 7, and Cisco IOS; sample and branch enable it only on FRR-to-FRR links.
 - **Zone-based firewall with lockout guard**: Vendor-neutral `firewall.yml` rules render to `nftables` (`FRR`), `/ip firewall filter` (`RouterOS`), and extended IP ACLs (`Cisco IOS`), with pre-apply lockout validation (`validate_no_lockout`) for `admin_hosts`.
 - **Wireless configuration as code**: Vendor-neutral AP intent (`radios`, `vlans`, `ssids`, guest isolation, and redacted PSKs) renders to OpenWrt UCI and RouterOS `/interface wifi`.
 - **Safe device deployment**: `make plan`, `make apply` (with backup and automatic rollback on verification failure), and `make verify` for MikroTik RouterOS (API/API-SSL) and Cisco IOS (SSH/`netmiko`).
@@ -39,6 +40,7 @@
 | Platform / Feature | How Verified | Honest Limits |
 | --- | --- | --- |
 | **FRR routing, OSPF, VLANs, `nftables`** | Live in CI (`lab-ci`, `branch-ci`) via Containerlab + `pytest` | Emulated containers (`FRR 10.7.1`); no physical FRR/Linux router tested |
+| **OSPF BFD** | Live in CI (`branch-ci`): BFD sessions reach Up on FRR-to-FRR links; Cisco config is golden-file tested | RouterOS 7.18.2 CHR accepted BFD configuration but formed no sessions, so sample and branch do not enable BFD on RouterOS links |
 | **MikroTik RouterOS (routing, `bridge0` VLANs, firewall)** | Live in CI (`lab-ci`, `branch-ci`, `device-ci`) against RouterOS `7.18.2` CHR | CHR stand-in in Docker (`vrnetlab`); no physical MikroTik hardware tested |
 | **RouterOS device stage (`plan` / `apply` / `verify` / rollback)** | Live in CI (`device-ci`) against standalone CHR over management IP | Verified against CHR `7.18.2`, not physical hardware |
 | **Lockout guard (`validate_no_lockout`)** | Unit tests + live negative test in CI against RouterOS CHR | Not tested against physical hardware or Cisco IOS |
@@ -321,6 +323,7 @@ make down LAB=branch
 - If `positions` is omitted (or partial), the dashboard falls back to a deterministic Cytoscape `cose` layout rather than saving manual drag coordinates back to disk.
 - External device inventories need `all.vars.netlab_lab` or an explicit `LAB=<name>` for `plan`, `apply`, and `verify`; they never silently select `sample`.
 - FRR BFD requires `bfdd` enabled when its container starts. Changing `labs/<name>/daemons` does not activate BFD in running FRR containers; it takes effect on their next start.
+- RouterOS 7.18.2 CHR accepted the BFD configuration but formed no sessions in CI; sample and branch enable BFD only between FRR peers.
 
 ## Import from Packet Tracer or Cisco configs
 

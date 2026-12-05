@@ -14,7 +14,6 @@ interfaces:
     ospf_network: point-to-point
     ospf_cost: 100
     passive: false
-    bfd: true
   - name: eth3
     trunk_vlans: [10, 20, 30]
     subinterfaces:

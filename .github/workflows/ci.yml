@@ -441,6 +441,8 @@ jobs:
           cat > /tmp/switch-devices.yml <<EOF
           ---
           all:
+            vars:
+              netlab_lab: sample
             children:
               switches:
                 hosts:
