@@ -27,6 +27,16 @@ interface TopologyPageProps {
   onNavigate?: (path: PageRoute) => void;
 }
 
+function nodeStateTone(state: string): "success" | "neutral" | "danger" {
+  if (state === "running") {
+    return "success";
+  }
+  if (state === "stopped" || state === "unknown") {
+    return "neutral";
+  }
+  return "danger";
+}
+
 export function TopologyPage({
   snapshot,
   loading,
@@ -269,7 +279,7 @@ export function TopologyPage({
                   <div className="kv-value">
                     <StatusBadge
                       label={selectedNode.state}
-                      tone={selectedNode.state === "running" ? "success" : "danger"}
+                      tone={nodeStateTone(selectedNode.state)}
                     />
                   </div>
                 </div>
@@ -647,7 +657,7 @@ export function TopologyPage({
                       <td>
                         <StatusBadge
                           label={apNode.state}
-                          tone={apNode.state === "running" ? "success" : "danger"}
+                          tone={nodeStateTone(apNode.state)}
                         />
                       </td>
                       <td className="mono">

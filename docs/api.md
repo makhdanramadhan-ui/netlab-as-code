@@ -24,7 +24,7 @@ All `4xx` and `5xx` responses return JSON with a consistent error envelope:
 
 ### `GET /api/lab`
 
-Returns overall lab status, declared topology nodes with Docker container state and management IP, and topology links with `up`, `down`, or `unknown` state derived from router interface operational status.
+Returns overall lab status, declared topology nodes with container state (`running`, `stopped` when the lab is not deployed, `not_found` if a container is missing while the lab is running, or Docker container status) and management IP, and topology links with `up`, `down`, or `unknown` state derived from router interface operational status.
 
 Example response (`200 OK`, captured from CI run `47278351320`):
 

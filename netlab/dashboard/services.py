@@ -174,6 +174,13 @@ def build_lab_status(gateway: LabGateway) -> LabStatusResponse:
             )
         )
 
+    any_running = any(n.state == "running" for n in nodes)
+    if not any_running:
+        for node_status in nodes:
+            if node_status.state == "not_found":
+                node_status.state = "stopped"
+                node_states[node_status.name] = "stopped"
+
     running = bool(nodes) and all(n.state == "running" for n in nodes)
     return LabStatusResponse(running=running, nodes=nodes, links=links)
 

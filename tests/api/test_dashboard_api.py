@@ -738,3 +738,33 @@ def test_ap_wireless_endpoint(tmp_path: Path) -> None:
 
         missing = client.get("/api/aps/unknown/wireless")
         assert missing.status_code == 404
+
+
+def test_stopped_lab_maps_missing_containers_to_stopped(tmp_path: Path) -> None:
+    class StoppedGateway(FakeLabGateway):
+        def get_container_runtime(self, node: str) -> ContainerRuntime:
+            return ContainerRuntime(state="not_found", management_ip=None)
+
+    app = create_app(gateway=StoppedGateway(), db_path=tmp_path / "dash.db")
+    with TestClient(app) as client:
+        res = client.get("/api/lab")
+        assert res.status_code == 200
+        data = res.json()
+        assert data["running"] is False
+        assert {n["state"] for n in data["nodes"]} == {"stopped"}
+
+    class PartialGateway(FakeLabGateway):
+        def get_container_runtime(self, node: str) -> ContainerRuntime:
+            if node == "r3":
+                return ContainerRuntime(state="not_found", management_ip=None)
+            return super().get_container_runtime(node)
+
+    app2 = create_app(gateway=PartialGateway(), db_path=tmp_path / "dash2.db")
+    with TestClient(app2) as client2:
+        res2 = client2.get("/api/lab")
+        assert res2.status_code == 200
+        data2 = res2.json()
+        assert data2["running"] is False
+        by_name = {n["name"]: n["state"] for n in data2["nodes"]}
+        assert by_name["r3"] == "not_found"
+        assert by_name["r1"] == "running"
