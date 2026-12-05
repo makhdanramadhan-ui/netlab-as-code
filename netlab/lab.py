@@ -1,5 +1,7 @@
+import argparse
 import os
 import re
+import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -114,3 +116,57 @@ def parse_topology_host_ips(topology_file: Path) -> dict[str, str]:
                 host_ips[str(name)] = match.group(1)
                 break
     return host_ips
+
+
+def resolve_lab_for_inventory(
+    inventory_path: Path,
+    lab: str | None = None,
+    labs_dir: Path | None = None,
+) -> str:
+    base_labs_dir = (labs_dir or LABS_DIR).resolve()
+    chosen: str | None = None
+    if lab is not None and lab.strip():
+        chosen = lab.strip()
+    else:
+        if not inventory_path.is_file():
+            raise ValueError(f"Inventory file not found: {inventory_path}")
+        raw = yaml.safe_load(inventory_path.read_text(encoding="utf-8")) or {}
+        if isinstance(raw, dict):
+            all_sec = raw.get("all", {})
+            if isinstance(all_sec, dict):
+                vars_sec = all_sec.get("vars", {})
+                if isinstance(vars_sec, dict) and vars_sec.get("netlab_lab"):
+                    chosen = str(vars_sec["netlab_lab"]).strip()
+        if not chosen:
+            resolved_inv = inventory_path.resolve()
+            if resolved_inv.parent.parent == base_labs_dir and resolved_inv.name == "hosts.yml":
+                chosen = resolved_inv.parent.name
+
+    if not chosen:
+        raise ValueError(
+            f"Inventory '{inventory_path}' does not define 'all.vars.netlab_lab' and no "
+            "LAB=<name> override was given. Set 'all.vars.netlab_lab: <lab>' in the "
+            "inventory or pass LAB=<name>."
+        )
+
+    lab_root = base_labs_dir / chosen
+    if not lab_root.is_dir():
+        raise ValueError(f"Lab '{chosen}' does not exist under {base_labs_dir}")
+    return chosen
+
+
+def _main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Resolve lab name for an inventory.")
+    parser.add_argument("--inventory", required=True)
+    parser.add_argument("--lab", default="")
+    args = parser.parse_args(argv)
+    try:
+        print(resolve_lab_for_inventory(Path(args.inventory), lab=args.lab or None))
+        return 0
+    except (ValueError, yaml.YAMLError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

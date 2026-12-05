@@ -7,6 +7,8 @@ LAB_DIR := labs/$(LAB)
 INVENTORY ?= $(LAB_DIR)/hosts.yml
 ROUTER_PLATFORM ?= frr
 
+LAB_OVERRIDE := $(if $(filter command line environment override,$(origin LAB)),--lab "$(LAB)",)
+
 up:
 	$(SUDO) containerlab deploy -t $(LAB_DIR)/topology.clab.yml --reconfigure
 
@@ -14,13 +16,15 @@ deploy:
 	NETLAB_LAB=$(LAB) uv run ansible-playbook -i $(INVENTORY) playbooks/deploy.yml
 
 plan:
-	NETLAB_LAB=$(LAB) uv run ansible-playbook -i $(INVENTORY) playbooks/plan.yml
+	@lab=$$(PYTHONPATH=. uv run python -m netlab.lab --inventory "$(INVENTORY)" $(LAB_OVERRIDE)) && \
+	NETLAB_LAB="$$lab" uv run ansible-playbook -i "$(INVENTORY)" playbooks/plan.yml
 
 apply:
-	NETLAB_LAB=$(LAB) PYTHONPATH=. uv run python scripts/apply_with_rollback.py --inventory $(INVENTORY) --lab $(LAB)
+	PYTHONPATH=. uv run python scripts/apply_with_rollback.py --inventory "$(INVENTORY)" $(LAB_OVERRIDE)
 
 verify:
-	NETLAB_LAB=$(LAB) NETLAB_INVENTORY=$(INVENTORY) uv run pytest -v
+	@lab=$$(PYTHONPATH=. uv run python -m netlab.lab --inventory "$(INVENTORY)" $(LAB_OVERRIDE)) && \
+	NETLAB_LAB="$$lab" NETLAB_INVENTORY="$(INVENTORY)" uv run pytest -v
 
 test:
 	NETLAB_LAB=$(LAB) uv run pytest -v

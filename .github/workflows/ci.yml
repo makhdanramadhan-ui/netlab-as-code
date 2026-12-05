@@ -345,6 +345,8 @@ jobs:
           cat > /tmp/devices.yml <<EOF
           ---
           all:
+            vars:
+              netlab_lab: sample
             children:
               routers:
                 hosts:

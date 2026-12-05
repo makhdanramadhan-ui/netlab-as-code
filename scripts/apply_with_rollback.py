@@ -12,7 +12,7 @@ from netlab.firewall import (
     validate_no_lockout,
 )
 from netlab.inventory import load_inventory_hosts, load_routers, load_switches
-from netlab.lab import get_lab_name
+from netlab.lab import resolve_lab_for_inventory
 
 
 def _latest_backup(backups_dir: Path, router: str, since_ts: float) -> Path | None:
@@ -33,9 +33,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lab", default="")
     args = parser.parse_args(argv)
 
-    if args.lab:
-        os.environ["NETLAB_LAB"] = args.lab
-    lab_name = get_lab_name(args.lab or None)
+    try:
+        lab_name = resolve_lab_for_inventory(Path(args.inventory), lab=args.lab or None)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    os.environ["NETLAB_LAB"] = lab_name
     fw_file = default_firewall_file()
     if fw_file.exists():
         try:

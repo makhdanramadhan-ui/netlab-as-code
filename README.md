@@ -170,6 +170,8 @@ After verifying intent in the emulated lab, deploy the same `labs/sample/host_va
 
 ```yaml
 all:
+  vars:
+    netlab_lab: sample
   children:
     routers:
       hosts:
@@ -201,6 +203,7 @@ make verify INVENTORY=devices.yml
 - `make plan INVENTORY=<file>` compares the desired `netlab-managed` RouterOS state against the live device over the RouterOS API and prints a unified diff without modifying the router. It reports no changes on an already-configured device.
 - `make apply INVENTORY=<file>` exports a full `/export terse` backup to `backups/<host>-<timestamp>.rsc` (gitignored), prints the restore command, applies changes idempotently, and runs `make verify INVENTORY=<file>`. If verification fails, it automatically rolls back the `netlab-managed` configuration to the pre-apply backup.
 - `make verify INVENTORY=<file>` runs `pytest` against the devices in `<file>`.
+- `all.vars.netlab_lab` in the inventory selects which `labs/<name>/` directory supplies `host_vars` and `firewall.yml` (pass `LAB=<name>` to override; external inventories without `netlab_lab` or `LAB=` fail with an error rather than defaulting to `sample`).
 
 The device path was verified against MikroTik RouterOS CHR (`7.18.2`) in CI and has not been run against physical hardware.
 
@@ -316,7 +319,6 @@ make down LAB=branch
 
 - Supported platforms in `host_vars` are `frr`, `routeros`, and `openwrt`; hosts in `topology.clab.yml` are expected to provide `ping`, `nc`, and `traceroute` (as in `network-multitool`).
 - If `positions` is omitted (or partial), the dashboard falls back to a deterministic Cytoscape `cose` layout rather than saving manual drag coordinates back to disk.
-- `make plan` and `make apply` on external device inventories still reference `LAB=<name>` (`sample` by default) for `host_vars` and `firewall.yml`.
 
 ## Import from Packet Tracer or Cisco configs
 

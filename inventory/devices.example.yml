@@ -1,5 +1,7 @@
 ---
 all:
+  vars:
+    netlab_lab: sample
   children:
     routers:
       hosts:

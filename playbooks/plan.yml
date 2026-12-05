@@ -21,11 +21,16 @@
     ros_conf: "{{ build_dir }}/{{ inventory_hostname }}.routeros.rsc"
     ros_template: "{{ (playbook_dir + '/../templates/routeros.rsc.j2') | realpath }}"
     cisco_conf: "{{ build_dir }}/{{ inventory_hostname }}.cisco_ios.cfg"
-    lab_name: "{{ lookup('env', 'NETLAB_LAB') | default('sample', true) }}"
+    lab_name: "{{ (lookup('env', 'NETLAB_LAB') | default('', true)) or (netlab_lab | default('')) }}"
     lab_dir: "{{ (playbook_dir + '/../labs/' + lab_name) | realpath }}"
     container_name: "{{ container_prefix | default('clab-netlab') }}-{{ inventory_hostname }}"
 
   tasks:
+    - name: Ensure target lab is specified
+      ansible.builtin.fail:
+        msg: "Set all.vars.netlab_lab in the inventory or pass LAB=<name> / NETLAB_LAB=<name>"
+      when: (lab_name | trim) == ''
+
     - name: Load router intent from host_vars
       ansible.builtin.include_vars:
         file: "{{ lab_dir }}/host_vars/{{ inventory_hostname }}.yml"
