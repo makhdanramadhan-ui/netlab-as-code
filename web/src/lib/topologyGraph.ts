@@ -196,6 +196,13 @@ export function scalePresetPosition(pos: NodePosition): NodePosition {
   };
 }
 
+export function unscalePresetPosition(pos: NodePosition): NodePosition {
+  return {
+    x: Math.round(pos.x / PRESET_LAYOUT_SCALE.x),
+    y: Math.round(pos.y / PRESET_LAYOUT_SCALE.y),
+  };
+}
+
 export function computeAutoPositions(
   nodes: NodeStatus[],
   links: LinkStatus[],
@@ -335,6 +342,32 @@ export function isRouterToRouterLink(
 
 export function hasPresetPositions(nodes: NodeStatus[]): boolean {
   return nodes.length > 0 && nodes.every((node) => node.position != null);
+}
+
+export function hasAnyPresetPosition(nodes: NodeStatus[]): boolean {
+  return nodes.some((node) => node.position != null);
+}
+
+export function resolveNodePositions(
+  nodes: NodeStatus[],
+  links: LinkStatus[],
+): Map<string, NodePosition> {
+  if (hasPresetPositions(nodes)) {
+    const resolved = new Map<string, NodePosition>();
+    for (const node of nodes) {
+      if (node.position != null) {
+        resolved.set(node.name, scalePresetPosition(node.position));
+      }
+    }
+    return resolved;
+  }
+  const autoPositions = computeAutoPositions(nodes, links);
+  for (const node of nodes) {
+    if (node.position != null) {
+      autoPositions.set(node.name, scalePresetPosition(node.position));
+    }
+  }
+  return autoPositions;
 }
 
 export function formatLinkLabel(

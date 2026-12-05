@@ -233,7 +233,7 @@ The repository includes a FastAPI backend (`netlab.dashboard`) and a React/TypeS
 
 Pages:
 
-- **Topology**: Live Cytoscape graph of `r1`-`r4`, `sw1`, `ap1`, and `h1`-`h5` updated via `WS /ws/state` with node role/platform badges, port VLAN edge labels, and a Wireless Access Points summary. Selecting a router shows interfaces and OSPF neighbors; selecting `sw1` shows bridge VLANs and port memberships; selecting a router-to-router link lets you toggle its state.
+- **Topology**: Live Cytoscape graph of `r1`-`r4`, `sw1`, `ap1`, and `h1`-`h5` updated via `WS /ws/state` with node role/platform badges, port VLAN edge labels, and a Wireless Access Points summary. Dragging nodes persists their coordinates to `labs/<name>/expectations.yml` (`PUT /api/labs/{name}/positions`), and **Reset layout** clears saved positions (`DELETE /api/labs/{name}/positions`) to return to automatic layout. Selecting a router shows interfaces and OSPF neighbors; selecting `sw1` shows bridge VLANs and port memberships; selecting a router-to-router link lets you toggle its state.
 - **Routing**: Router selector showing live OSPF neighbor adjacencies and the routing table, plus a switch VLAN and MAC table view (`GET /api/switches/{name}/vlans` and `GET /api/switches/{name}/mac-table`).
 - **Policy**: Displays the default policy, `admin_hosts`, ordered firewall rules, and the latest per-rule test result and observed outcome (`GET /api/policy`).
 - **Tests**: Runs `pytest` on `tests/test_routing.py`, `tests/test_switching.py`, `tests/test_firewall.py`, `tests/test_wireless.py`, and `tests/test_expectations.py`, streams live output over `WS /ws/jobs/{id}`, shows per-test pass/fail results, and lists persisted run history.
@@ -320,7 +320,6 @@ make down LAB=branch
 ### Current limits
 
 - Supported `host_vars` platforms are `frr`, `routeros`, `openwrt`, and `cisco_ios`; Cisco configuration is rendered but not live-tested in CI. Hosts in `topology.clab.yml` are expected to provide `ping`, `nc`, and `traceroute` (as in `network-multitool`).
-- If `positions` is omitted (or partial), the dashboard falls back to a deterministic Cytoscape `cose` layout rather than saving manual drag coordinates back to disk.
 - External device inventories need `all.vars.netlab_lab` or an explicit `LAB=<name>` for `plan`, `apply`, and `verify`; they never silently select `sample`.
 - FRR BFD requires `bfdd` enabled when its container starts. Changing `labs/<name>/daemons` does not activate BFD in running FRR containers; it takes effect on their next start.
 - RouterOS 7.18.2 CHR accepted the BFD configuration but formed no sessions in CI; sample and branch enable BFD only between FRR peers.

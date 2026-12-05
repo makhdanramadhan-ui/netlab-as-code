@@ -77,6 +77,11 @@ export interface NodePosition {
   y: number;
 }
 
+export interface LabPositionsResponse {
+  lab: string;
+  positions: Record<string, NodePosition>;
+}
+
 export interface NodeStatus {
   name: string;
   kind: string;

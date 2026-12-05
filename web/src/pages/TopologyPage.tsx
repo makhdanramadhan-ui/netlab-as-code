@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, formatFriendlyApiError } from "../api/client";
 import type {
   ApWirelessResponse,
+  NodePosition,
   RouterInterfacesResponse,
   RouterNeighborsResponse,
   StateSnapshotEvent,
@@ -12,6 +13,7 @@ import type { PageRoute } from "../components/Sidebar";
 import { TopologyGraph, type TopologySelection } from "../components/TopologyGraph";
 import {
   formatPlatformLabel,
+  hasAnyPresetPosition,
   isApNode,
   isRouterNode,
   isRouterToRouterLink,
@@ -19,6 +21,7 @@ import {
 } from "../lib/topologyGraph";
 
 interface TopologyPageProps {
+  activeLabName?: string;
   snapshot: StateSnapshotEvent | null;
   loading: boolean;
   error: string | null;
@@ -38,6 +41,7 @@ function nodeStateTone(state: string): "success" | "neutral" | "danger" {
 }
 
 export function TopologyPage({
+  activeLabName = "sample",
   snapshot,
   loading,
   error,
@@ -54,6 +58,48 @@ export function TopologyPage({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [linkActionBusy, setLinkActionBusy] = useState(false);
   const [linkActionError, setLinkActionError] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [layoutStatus, setLayoutStatus] = useState<{
+    tone: "saving" | "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const hasSavedPositions = snapshot ? hasAnyPresetPosition(snapshot.nodes) : false;
+
+  useEffect(() => {
+    setConfirmReset(false);
+    setLayoutStatus(null);
+  }, [activeLabName]);
+
+  const handleSavePositions = useCallback(
+    async (positions: Record<string, NodePosition>) => {
+      setLayoutStatus({ tone: "saving", message: "Saving layout..." });
+      try {
+        await api.updateLabPositions(activeLabName, positions);
+        setLayoutStatus({ tone: "success", message: "Layout saved" });
+        await onRefresh();
+      } catch (err) {
+        setLayoutStatus({ tone: "error", message: formatFriendlyApiError(err) });
+      }
+    },
+    [activeLabName, onRefresh],
+  );
+
+  const handleResetLayout = useCallback(async () => {
+    setResetBusy(true);
+    setLayoutStatus(null);
+    try {
+      await api.deleteLabPositions(activeLabName);
+      setConfirmReset(false);
+      await onRefresh();
+      setLayoutStatus({ tone: "success", message: "Layout reset" });
+    } catch (err) {
+      setLayoutStatus({ tone: "error", message: formatFriendlyApiError(err) });
+    } finally {
+      setResetBusy(false);
+    }
+  }, [activeLabName, onRefresh]);
 
   const selectedNode =
     selection?.kind === "node"
@@ -214,11 +260,59 @@ export function TopologyPage({
         <section className="panel" aria-label="Topology canvas">
           <div className="panel-header">
             <h2 className="panel-title">Lab Graph</h2>
-            {snapshot ? (
-              <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                {snapshot.nodes.length} nodes / {snapshot.links.length} links
-              </span>
-            ) : null}
+            <div className="btn-group">
+              {layoutStatus ? (
+                <span
+                  data-testid="layout-status"
+                  role={layoutStatus.tone === "error" ? "alert" : "status"}
+                  style={{
+                    fontSize: 12,
+                    color:
+                      layoutStatus.tone === "error"
+                        ? "var(--danger)"
+                        : layoutStatus.tone === "success"
+                          ? "var(--success)"
+                          : "var(--text-muted)",
+                  }}
+                >
+                  {layoutStatus.message}
+                </span>
+              ) : null}
+              {snapshot ? (
+                <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  {snapshot.nodes.length} nodes / {snapshot.links.length} links
+                </span>
+              ) : null}
+              {confirmReset ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={resetBusy}
+                    onClick={() => void handleResetLayout()}
+                  >
+                    {resetBusy ? "Resetting..." : "Confirm reset"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={resetBusy}
+                    onClick={() => setConfirmReset(false)}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!hasSavedPositions || resetBusy}
+                  onClick={() => setConfirmReset(true)}
+                >
+                  Reset layout
+                </button>
+              )}
+            </div>
           </div>
           {loading && !snapshot ? (
             <p className="empty-state">Loading topology...</p>
@@ -232,6 +326,7 @@ export function TopologyPage({
                 setLinkActionError(null);
                 setSelection(next);
               }}
+              onSavePositions={handleSavePositions}
               theme={theme}
               dimmed={!snapshot.running}
             />

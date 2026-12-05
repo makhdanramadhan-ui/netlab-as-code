@@ -205,6 +205,7 @@ export function App() {
 
         {resolvedRoute === "/topology" ? (
           <TopologyPage
+            activeLabName={activeLabName}
             snapshot={activeSnapshot}
             loading={loading || switchingLab}
             error={error}

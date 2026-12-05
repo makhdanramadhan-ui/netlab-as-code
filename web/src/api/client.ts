@@ -12,10 +12,12 @@ import type {
   JobAcceptedResponse,
   JobDetailResponse,
   LabFileInfo,
+  LabPositionsResponse,
   LabReportResponse,
   LabStatusResponse,
   LabSummary,
   LinkActionResponse,
+  NodePosition,
   PolicyResponse,
   RouterInterfacesResponse,
   RouterNeighborsResponse,
@@ -152,6 +154,15 @@ export const api = {
     requestJson<LabReportResponse>(`/api/labs/${encodeURIComponent(name)}/report`),
   getLabFiles: (name: string) =>
     requestJson<LabFileInfo[]>(`/api/labs/${encodeURIComponent(name)}/files`),
+  updateLabPositions: (name: string, positions: Record<string, NodePosition>) =>
+    requestJson<LabPositionsResponse>(`/api/labs/${encodeURIComponent(name)}/positions`, {
+      method: "PUT",
+      body: JSON.stringify({ positions }),
+    }),
+  deleteLabPositions: (name: string) =>
+    requestJson<void>(`/api/labs/${encodeURIComponent(name)}/positions`, {
+      method: "DELETE",
+    }),
   deleteLab: (name: string) =>
     requestJson<void>(`/api/labs/${encodeURIComponent(name)}`, { method: "DELETE" }),
   getLab: () => requestJson<LabStatusResponse>("/api/lab"),

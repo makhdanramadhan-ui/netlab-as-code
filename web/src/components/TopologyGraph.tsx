@@ -1,15 +1,14 @@
 import { useEffect, useRef } from "react";
 import cytoscape, { type Core } from "cytoscape";
-import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
+import type { LinkStatus, NodePosition, NodeStatus, RouterNeighborSummary } from "../api/types";
 import {
   MAX_RENDERED_NODE_FONT_PX,
   MIN_MOBILE_NODE_FONT_PX,
   NODE_FONT_SIZE,
   buildGraphElements,
   buildGraphStyle,
-  computeAutoPositions,
-  hasPresetPositions,
-  scalePresetPosition,
+  resolveNodePositions,
+  unscalePresetPosition,
 } from "../lib/topologyGraph";
 
 function fitGraphToContainer(cy: Core, container: HTMLDivElement): void {
@@ -43,6 +42,7 @@ interface TopologyGraphProps {
   neighbors: RouterNeighborSummary[];
   selection: TopologySelection;
   onSelect?: (selection: TopologySelection) => void;
+  onSavePositions?: (positions: Record<string, NodePosition>) => void | Promise<void>;
   theme: "dark" | "light";
   height?: number;
   dimmed?: boolean;
@@ -54,6 +54,7 @@ export function TopologyGraph({
   neighbors,
   selection,
   onSelect,
+  onSavePositions,
   theme,
   height,
   dimmed = false,
@@ -62,6 +63,10 @@ export function TopologyGraph({
   const cyRef = useRef<Core | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onSavePositionsRef = useRef(onSavePositions);
+  onSavePositionsRef.current = onSavePositions;
+  const pendingPositionsRef = useRef<Record<string, NodePosition>>({});
+  const saveTimerRef = useRef<number | null>(null);
   const initialThemeRef = useRef(theme);
 
   useEffect(() => {
@@ -77,7 +82,7 @@ export function TopologyGraph({
       userZoomingEnabled: true,
       userPanningEnabled: true,
       boxSelectionEnabled: false,
-      autoungrabify: true,
+      autoungrabify: !onSavePositionsRef.current,
       style: buildGraphStyle(initialThemeRef.current),
     });
 
@@ -87,6 +92,26 @@ export function TopologyGraph({
 
     cy.on("tap", "edge", (evt) => {
       onSelectRef.current?.({ kind: "link", id: evt.target.id() });
+    });
+
+    cy.on("dragfree", "node", (evt) => {
+      if (!onSavePositionsRef.current) {
+        return;
+      }
+      const node = evt.target;
+      const pos = node.position();
+      pendingPositionsRef.current[node.id()] = unscalePresetPosition({ x: pos.x, y: pos.y });
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        const batch = { ...pendingPositionsRef.current };
+        pendingPositionsRef.current = {};
+        if (Object.keys(batch).length > 0) {
+          void onSavePositionsRef.current?.(batch);
+        }
+      }, 250);
     });
 
     cyRef.current = cy;
@@ -101,11 +126,22 @@ export function TopologyGraph({
     resizeObserver?.observe(container);
 
     return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
       resizeObserver?.disconnect();
       cy.destroy();
       cyRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) {
+      return;
+    }
+    cy.autoungrabify(!onSavePositions);
+  }, [onSavePositions]);
 
   useEffect(() => {
     const cy = cyRef.current;
@@ -121,22 +157,14 @@ export function TopologyGraph({
       return;
     }
     const elements = buildGraphElements(nodes, links, neighbors);
-    const usePreset = hasPresetPositions(nodes);
-    const autoPositions = usePreset ? null : computeAutoPositions(nodes, links);
+    const resolvedPositions = resolveNodePositions(nodes, links);
     cy.batch(() => {
       cy.elements().remove();
       cy.add(elements);
-      cy.layout(
-        usePreset
-          ? {
-              name: "preset",
-              transform: (_node, position) => scalePresetPosition(position),
-            }
-          : {
-              name: "preset",
-              positions: Object.fromEntries(autoPositions ?? []),
-            },
-      ).run();
+      cy.layout({
+        name: "preset",
+        positions: Object.fromEntries(resolvedPositions),
+      }).run();
     });
     const container = containerRef.current;
     if (container) {
@@ -181,7 +209,11 @@ export function TopologyGraph({
           <span className="legend-swatch" style={{ backgroundColor: "var(--neutral)" }} />
           Unknown / stopped
         </span>
-        <span className="graph-pan-hint">Drag to pan, pinch or scroll to zoom</span>
+        <span className="graph-pan-hint">
+          {onSavePositions
+            ? "Drag nodes to arrange, drag canvas to pan, scroll to zoom"
+            : "Drag to pan, pinch or scroll to zoom"}
+        </span>
       </div>
       {onSelect ? (
         <div className="chip-list" aria-label="Topology elements">

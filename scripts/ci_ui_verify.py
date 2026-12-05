@@ -259,6 +259,94 @@ def _assert_cytoscape_graph(page: Page, expected_theme: str, expected_nodes: int
         )
 
 
+def _assert_drag_persist_and_reset(page: Page, node_id: str, expected_nodes: int) -> None:
+    reset_btn = page.get_by_role("button", name="Reset layout", exact=True)
+    reset_btn.wait_for(timeout=5000)
+    if not reset_btn.is_disabled():
+        raise AssertionError("Expected Reset layout to be disabled before dragging")
+
+    coords = page.evaluate(
+        """(nodeId) => {
+            const el = document.querySelector('[data-testid="topology-graph"]');
+            const cy = el && el._cyreg && el._cyreg.cy;
+            if (!cy || !el) return null;
+            const node = cy.getElementById(nodeId);
+            if (!node || node.length === 0) return null;
+            const rect = el.getBoundingClientRect();
+            const rpos = node.renderedPosition();
+            const mpos = node.position();
+            return {
+                screenX: rect.left + rpos.x,
+                screenY: rect.top + rpos.y,
+                modelX: mpos.x,
+                modelY: mpos.y,
+            };
+        }""",
+        node_id,
+    )
+    if not coords:
+        raise AssertionError(f"Could not locate node '{node_id}' on graph")
+
+    page.mouse.move(coords["screenX"], coords["screenY"])
+    page.mouse.down()
+    page.mouse.move(coords["screenX"] + 60, coords["screenY"] + 40, steps=8)
+    page.mouse.up()
+
+    status = page.locator('[data-testid="layout-status"]')
+    status.wait_for(timeout=10000)
+    page.get_by_text("Layout saved", exact=True).wait_for(timeout=10000)
+
+    dragged_pos = page.evaluate(
+        """(nodeId) => {
+            const el = document.querySelector('[data-testid="topology-graph"]');
+            const cy = el && el._cyreg && el._cyreg.cy;
+            const node = cy && cy.getElementById(nodeId);
+            return node ? node.position() : null;
+        }""",
+        node_id,
+    )
+    if not dragged_pos or (
+        abs(dragged_pos["x"] - coords["modelX"]) < 5
+        and abs(dragged_pos["y"] - coords["modelY"]) < 5
+    ):
+        raise AssertionError(f"Node '{node_id}' did not move after drag: {coords} -> {dragged_pos}")
+
+    page.reload(wait_until="networkidle")
+    page.locator(f'[data-testid="topology-graph"][data-node-count="{expected_nodes}"]').wait_for(
+        timeout=15000
+    )
+    page.wait_for_timeout(300)
+
+    reloaded_pos = page.evaluate(
+        """(nodeId) => {
+            const el = document.querySelector('[data-testid="topology-graph"]');
+            const cy = el && el._cyreg && el._cyreg.cy;
+            const node = cy && cy.getElementById(nodeId);
+            return node ? node.position() : null;
+        }""",
+        node_id,
+    )
+    if (
+        not reloaded_pos
+        or abs(reloaded_pos["x"] - dragged_pos["x"]) > 4
+        or abs(reloaded_pos["y"] - dragged_pos["y"]) > 4
+    ):
+        raise AssertionError(
+            "Dragged position did not persist across reload: "
+            f"expected {dragged_pos}, got {reloaded_pos}"
+        )
+
+    reset_btn = page.get_by_role("button", name="Reset layout", exact=True)
+    if reset_btn.is_disabled():
+        raise AssertionError("Expected Reset layout to be enabled after saving dragged position")
+    reset_btn.click()
+    page.get_by_role("button", name="Confirm reset", exact=True).click()
+    page.get_by_text("Layout reset", exact=True).wait_for(timeout=10000)
+    page.wait_for_timeout(300)
+    if not page.get_by_role("button", name="Reset layout", exact=True).is_disabled():
+        raise AssertionError("Expected Reset layout to be disabled after resetting")
+
+
 def main() -> int:
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
     video_dir = ARTIFACTS_DIR / "video"
@@ -358,6 +446,7 @@ def main() -> int:
             _assert_graph_readability(page, "Topology branch 1280x800")
             page.set_viewport_size({"width": 1440, "height": 900})
             page.wait_for_timeout(300)
+            _assert_drag_persist_and_reset(page, "core1", 7)
             page.get_by_label("Switch active lab").select_option("sample")
             page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
                 timeout=15000

@@ -6,8 +6,12 @@ import {
   computeAutoPositions,
   formatLinkLabel,
   formatPlatformLabel,
+  hasAnyPresetPosition,
   hasPresetPositions,
   isRouterToRouterLink,
+  resolveNodePositions,
+  scalePresetPosition,
+  unscalePresetPosition,
 } from "./topologyGraph";
 
 describe("topologyGraph", () => {
@@ -228,5 +232,48 @@ describe("topologyGraph", () => {
     expect(pos.get("br1")!.x).toBeLessThan(pos.get("h_br1")!.x);
     expect(pos.get("br1")!.y).not.toBe(pos.get("br2")!.y);
     expect(pos.get("br2")!.y).not.toBe(pos.get("br3")!.y);
+  });
+
+  it("unscales dragged coordinates and resolves partial preset positions", () => {
+    const original = { x: 200, y: 120 };
+    const scaled = scalePresetPosition(original);
+    expect(unscalePresetPosition(scaled)).toEqual(original);
+
+    const partialNodes: NodeStatus[] = [
+      {
+        name: "core1",
+        kind: "linux",
+        image: "frr",
+        state: "stopped",
+        management_ip: null,
+        platform: "frr",
+        role: "router",
+        position: { x: 250, y: 150 },
+      },
+      {
+        name: "br1",
+        kind: "linux",
+        image: "frr",
+        state: "stopped",
+        management_ip: null,
+        platform: "frr",
+        role: "router",
+      },
+    ];
+    const partialLinks: LinkStatus[] = [
+      {
+        id: "c-b1",
+        endpoints: [
+          { node: "core1", interface: "eth1" },
+          { node: "br1", interface: "eth1" },
+        ],
+        state: "unknown",
+      },
+    ];
+    expect(hasPresetPositions(partialNodes)).toBe(false);
+    expect(hasAnyPresetPosition(partialNodes)).toBe(true);
+    const resolved = resolveNodePositions(partialNodes, partialLinks);
+    expect(resolved.get("core1")).toEqual(scalePresetPosition({ x: 250, y: 150 }));
+    expect(resolved.get("br1")).toBeDefined();
   });
 });
