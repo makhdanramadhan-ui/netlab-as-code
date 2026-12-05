@@ -340,3 +340,43 @@ def test_golden_cisco_ios_router_bfd_config(tmp_path: Path) -> None:
         " ip ospf bfd\n"
         " no shutdown\n"
     ) in rendered
+
+
+def test_golden_cisco_ios_router_ospf_timers_config(tmp_path: Path) -> None:
+    (tmp_path / "hosts.yml").write_text(
+        "---\n"
+        "all:\n"
+        "  vars:\n"
+        "    ospf:\n"
+        "      spf_throttle:\n"
+        "        delay_ms: 0\n"
+        "        initial_hold_ms: 50\n"
+        "        max_hold_ms: 500\n"
+        "      lsa_min_arrival_ms: 100\n",
+        encoding="utf-8",
+    )
+    hv_dir = tmp_path / "host_vars"
+    hv_dir.mkdir()
+    (hv_dir / "c1.yml").write_text(
+        "---\n"
+        "platform: cisco_ios\n"
+        "router_id: 10.255.2.1\n"
+        "loopback: 10.255.2.1/32\n"
+        "interfaces:\n"
+        "  - name: Ethernet0/1\n"
+        "    address: 10.20.0.0/31\n"
+        "    ospf_network: point-to-point\n",
+        encoding="utf-8",
+    )
+    rendered = render_cisco_config(
+        "c1",
+        host_vars_dir=hv_dir,
+        firewall_path=tmp_path / "missing_firewall.yml",
+    )
+    assert (
+        "router ospf 1\n"
+        " router-id 10.255.2.1\n"
+        " timers throttle spf 0 50 500\n"
+        " timers lsa arrival 100\n"
+        " passive-interface Loopback0\n"
+    ) in rendered

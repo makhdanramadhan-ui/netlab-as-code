@@ -11,8 +11,10 @@ from netlab.models import (
     BfdSpec,
     ExpectedAdjacency,
     InterfaceSpec,
+    OspfTimersSpec,
     RadioSpec,
     RouterSpec,
+    SpfThrottleSpec,
     SsidSpec,
     StaticRouteSpec,
     SubinterfaceSpec,
@@ -60,8 +62,64 @@ def _parse_bfd_spec(raw: object, path: Path, iface_name: str) -> BfdSpec | None:
     return BfdSpec(enabled=True, min_rx_ms=min_rx, min_tx_ms=min_tx, multiplier=multiplier)
 
 
+def _parse_ospf_timers(raw: object, path: Path) -> OspfTimersSpec | None:
+    if raw is None or raw is False:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"Invalid ospf config in {path}")
+    spf_raw = raw.get("spf_throttle")
+    spf: SpfThrottleSpec | None = None
+    if spf_raw is not None:
+        if not isinstance(spf_raw, dict):
+            raise ValueError(f"Invalid ospf.spf_throttle config in {path}")
+        delay_ms = int(spf_raw.get("delay_ms", 0))
+        initial_hold_ms = int(spf_raw.get("initial_hold_ms", 50))
+        max_hold_ms = int(spf_raw.get("max_hold_ms", 500))
+        if delay_ms < 0 or initial_hold_ms <= 0 or max_hold_ms < initial_hold_ms:
+            raise ValueError(f"Invalid ospf.spf_throttle values in {path}")
+        spf = SpfThrottleSpec(
+            delay_ms=delay_ms,
+            initial_hold_ms=initial_hold_ms,
+            max_hold_ms=max_hold_ms,
+        )
+    lsa_min_arrival_ms = (
+        int(raw["lsa_min_arrival_ms"]) if raw.get("lsa_min_arrival_ms") is not None else None
+    )
+    lsa_throttle_ms = (
+        int(raw["lsa_throttle_ms"]) if raw.get("lsa_throttle_ms") is not None else None
+    )
+    if lsa_min_arrival_ms is not None and lsa_min_arrival_ms < 0:
+        raise ValueError(f"Invalid ospf.lsa_min_arrival_ms in {path}")
+    if lsa_throttle_ms is not None and lsa_throttle_ms < 0:
+        raise ValueError(f"Invalid ospf.lsa_throttle_ms in {path}")
+    if spf is None and lsa_min_arrival_ms is None and lsa_throttle_ms is None:
+        return None
+    return OspfTimersSpec(
+        spf_throttle=spf,
+        lsa_min_arrival_ms=lsa_min_arrival_ms,
+        lsa_throttle_ms=lsa_throttle_ms,
+    )
+
+
+def _load_inventory_ospf_default(host_vars_dir: Path) -> object:
+    hosts_file = host_vars_dir.parent / "hosts.yml"
+    if not hosts_file.is_file():
+        return None
+    inv = yaml.safe_load(hosts_file.read_text(encoding="utf-8"))
+    if not isinstance(inv, dict):
+        return None
+    all_section = inv.get("all")
+    if not isinstance(all_section, dict):
+        return None
+    vars_section = all_section.get("vars")
+    if not isinstance(vars_section, dict):
+        return None
+    return vars_section.get("ospf")
+
+
 def load_routers(host_vars_dir: Path | None = None) -> dict[str, RouterSpec]:
     target_dir = host_vars_dir or default_host_vars_dir()
+    inv_ospf = _load_inventory_ospf_default(target_dir)
     routers: dict[str, RouterSpec] = {}
     for path in sorted(target_dir.glob("*.yml")):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -101,6 +159,7 @@ def load_routers(host_vars_dir: Path | None = None) -> dict[str, RouterSpec]:
             StaticRouteSpec(prefix=str(sr["prefix"]), next_hop=str(sr["next_hop"]))
             for sr in data.get("static_routes", [])
         )
+        raw_ospf = data.get("ospf", inv_ospf)
         routers[path.stem] = RouterSpec(
             name=path.stem,
             router_id=data["router_id"],
@@ -109,6 +168,7 @@ def load_routers(host_vars_dir: Path | None = None) -> dict[str, RouterSpec]:
             platform=platform,
             role=role,
             static_routes=static_routes,
+            ospf=_parse_ospf_timers(raw_ospf, path),
         )
     return routers
 

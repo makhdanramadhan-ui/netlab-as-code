@@ -47,6 +47,17 @@ ip route {{ sr.prefix }} {{ sr.next_hop }}
 {% endif %}
 router ospf
  ospf router-id {{ router_id }}
+{% if ospf is defined and ospf %}
+{% if ospf.spf_throttle is defined and ospf.spf_throttle %}
+ timers throttle spf {{ ospf.spf_throttle.delay_ms | default(0) }} {{ ospf.spf_throttle.initial_hold_ms | default(50) }} {{ ospf.spf_throttle.max_hold_ms | default(500) }}
+{% endif %}
+{% if ospf.lsa_throttle_ms is defined and ospf.lsa_throttle_ms is not none %}
+ timers throttle lsa all {{ ospf.lsa_throttle_ms }}
+{% endif %}
+{% if ospf.lsa_min_arrival_ms is defined and ospf.lsa_min_arrival_ms is not none %}
+ timers lsa min-arrival {{ ospf.lsa_min_arrival_ms }}
+{% endif %}
+{% endif %}
  passive-interface lo
 {% for iface in interfaces %}
 {% if iface.passive | default(false) and iface.address is defined and iface.address %}

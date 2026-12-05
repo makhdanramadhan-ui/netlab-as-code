@@ -80,6 +80,7 @@ def render_cisco_config(
         router_id=spec.router_id,
         loopback=spec.loopback,
         interfaces=spec.interfaces,
+        ospf=spec.ospf,
         firewall_acls=firewall_acls,
     )
 

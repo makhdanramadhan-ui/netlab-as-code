@@ -50,6 +50,12 @@ interface {{ iface.name }}.{{ sub.vlan_id }}
 {% endfor %}
 router ospf 1
  router-id {{ router_id }}
+{% if ospf and ospf.spf_throttle %}
+ timers throttle spf {{ ospf.spf_throttle.delay_ms }} {{ ospf.spf_throttle.initial_hold_ms }} {{ ospf.spf_throttle.max_hold_ms }}
+{% endif %}
+{% if ospf and ospf.lsa_min_arrival_ms is not none %}
+ timers lsa arrival {{ ospf.lsa_min_arrival_ms }}
+{% endif %}
  passive-interface Loopback0
 {% for iface in interfaces %}
 {% if iface.passive %}

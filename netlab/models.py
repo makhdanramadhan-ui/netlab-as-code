@@ -2,6 +2,20 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class SpfThrottleSpec:
+    delay_ms: int = 0
+    initial_hold_ms: int = 50
+    max_hold_ms: int = 500
+
+
+@dataclass(frozen=True)
+class OspfTimersSpec:
+    spf_throttle: SpfThrottleSpec | None = None
+    lsa_min_arrival_ms: int | None = None
+    lsa_throttle_ms: int | None = None
+
+
+@dataclass(frozen=True)
 class BfdSpec:
     enabled: bool = True
     min_rx_ms: int = 100
@@ -54,6 +68,7 @@ class RouterSpec:
     platform: str = "frr"
     role: str = "router"
     static_routes: tuple[StaticRouteSpec, ...] = ()
+    ospf: OspfTimersSpec | None = None
 
 
 @dataclass(frozen=True)

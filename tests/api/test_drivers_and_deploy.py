@@ -293,3 +293,37 @@ def test_bfd_routeros_and_frr_rendering_and_driver(monkeypatch) -> None:
         ("eth1", "10.0.0.1", "up"),
         ("eth2", "10.0.0.3", "up"),
     ]
+
+
+def test_ospf_timers_inventory_and_frr_rendering() -> None:
+    import yaml
+    from jinja2 import Environment, FileSystemLoader
+
+    routers = load_routers(Path("labs/sample/host_vars"))
+    r1 = routers["r1"]
+    assert r1.ospf is not None
+    assert r1.ospf.spf_throttle is not None
+    assert (
+        r1.ospf.spf_throttle.delay_ms,
+        r1.ospf.spf_throttle.initial_hold_ms,
+        r1.ospf.spf_throttle.max_hold_ms,
+    ) == (0, 50, 500)
+    assert r1.ospf.lsa_throttle_ms == 500
+    assert r1.ospf.lsa_min_arrival_ms == 100
+
+    sample_inv = yaml.safe_load(Path("labs/sample/hosts.yml").read_text(encoding="utf-8"))
+    r1_vars = yaml.safe_load(Path("labs/sample/host_vars/r1.yml").read_text(encoding="utf-8"))
+    env = Environment(loader=FileSystemLoader("templates"), trim_blocks=True, lstrip_blocks=True)
+    frr_conf = env.get_template("frr.conf.j2").render(
+        inventory_hostname="r1",
+        ospf=sample_inv["all"]["vars"]["ospf"],
+        **r1_vars,
+    )
+    assert (
+        "router ospf\n"
+        " ospf router-id 10.255.0.1\n"
+        " timers throttle spf 0 50 500\n"
+        " timers throttle lsa all 500\n"
+        " timers lsa min-arrival 100\n"
+        " passive-interface lo\n"
+    ) in frr_conf
