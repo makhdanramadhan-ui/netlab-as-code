@@ -1,4 +1,4 @@
-import type { EdgeSingular, ElementDefinition, StylesheetStyle } from "cytoscape";
+import type { EdgeSingular, ElementDefinition, NodeSingular, StylesheetStyle } from "cytoscape";
 import type { LinkState, LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
 
 export type GraphTheme = "dark" | "light";
@@ -79,6 +79,62 @@ export const EDGE_FONT_SIZE = 19;
 export const MAX_RENDERED_NODE_FONT_PX = 18;
 export const MIN_MOBILE_NODE_FONT_PX = 10.5;
 
+const NODE_FONT_FAMILY = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+const NODE_FONT_WEIGHT = 600;
+const NODE_LINE_HEIGHT = Math.ceil(NODE_FONT_SIZE * 1.15);
+const NODE_PADDING_X = 16;
+const NODE_PADDING_Y = 9;
+const MIN_HOST_WIDTH = 76;
+const MIN_DEVICE_WIDTH = 120;
+const MIN_NODE_HEIGHT = 44;
+
+let measureContext: CanvasRenderingContext2D | null | undefined;
+
+function getMeasureContext(): CanvasRenderingContext2D | null {
+  if (measureContext !== undefined) {
+    return measureContext;
+  }
+  if (
+    typeof document === "undefined" ||
+    (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent))
+  ) {
+    measureContext = null;
+    return null;
+  }
+  try {
+    const canvas = document.createElement("canvas");
+    measureContext = canvas.getContext("2d");
+  } catch {
+    measureContext = null;
+  }
+  return measureContext;
+}
+
+function measureLineWidth(line: string): number {
+  const ctx = getMeasureContext();
+  if (ctx) {
+    ctx.font = `${NODE_FONT_WEIGHT} ${NODE_FONT_SIZE}px ${NODE_FONT_FAMILY}`;
+    const metrics = ctx.measureText(line);
+    const visualWidth =
+      (metrics.actualBoundingBoxLeft ?? 0) + (metrics.actualBoundingBoxRight ?? 0);
+    return Math.max(metrics.width, visualWidth);
+  }
+  return line.length * NODE_FONT_SIZE * 0.62;
+}
+
+export function measureNodeDimensions(
+  label: string,
+  role?: string,
+): { width: number; height: number } {
+  const lines = label.split("\n").filter((line) => line.length > 0);
+  const longestLine = lines.reduce((max, line) => Math.max(max, measureLineWidth(line)), 0);
+  const minWidth = role === "host" ? MIN_HOST_WIDTH : MIN_DEVICE_WIDTH;
+  const width = Math.max(minWidth, Math.ceil(longestLine + NODE_PADDING_X * 2));
+  const lineCount = Math.max(lines.length, 1);
+  const height = Math.max(MIN_NODE_HEIGHT, Math.ceil(lineCount * NODE_LINE_HEIGHT + NODE_PADDING_Y * 2));
+  return { width, height };
+}
+
 export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
   const tokens = GRAPH_THEME_TOKENS[theme];
   return [
@@ -89,11 +145,16 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
         "text-wrap": "wrap",
         "text-valign": "center",
         "text-halign": "center",
+        "font-family": NODE_FONT_FAMILY,
         "font-size": NODE_FONT_SIZE,
-        "font-weight": 600,
+        "font-weight": NODE_FONT_WEIGHT,
         color: tokens.nodeText,
-        width: 158,
-        height: 60,
+        width: (ele: NodeSingular) =>
+          measureNodeDimensions(String(ele.data("label") ?? ""), String(ele.data("role") ?? ""))
+            .width,
+        height: (ele: NodeSingular) =>
+          measureNodeDimensions(String(ele.data("label") ?? ""), String(ele.data("role") ?? ""))
+            .height,
         shape: "round-rectangle",
         "border-width": 2.5,
       },
@@ -110,8 +171,6 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
       style: {
         "background-color": tokens.switchBg,
         "border-color": tokens.switchBorder,
-        width: 158,
-        height: 62,
       },
     },
     {
@@ -119,8 +178,6 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
       style: {
         "background-color": tokens.apBg,
         "border-color": tokens.apBorder,
-        width: 158,
-        height: 62,
       },
     },
     {
@@ -128,8 +185,6 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
       style: {
         "background-color": tokens.hostBg,
         "border-color": tokens.hostBorder,
-        width: 84,
-        height: 44,
       },
     },
     {

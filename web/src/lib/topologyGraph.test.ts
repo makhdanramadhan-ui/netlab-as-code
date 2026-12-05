@@ -9,6 +9,7 @@ import {
   hasAnyPresetPosition,
   hasPresetPositions,
   isRouterToRouterLink,
+  measureNodeDimensions,
   resolveNodePositions,
   scalePresetPosition,
   unscalePresetPosition,
@@ -205,6 +206,22 @@ describe("topologyGraph", () => {
     const els = buildGraphElements(apNodes, [], []);
     const ap = els.find((el) => el.group === "nodes" && el.data.id === "ap1");
     expect(ap?.data.label).toBe("ap1 (OpenWrt)\n2 SSIDs");
+  });
+
+  it("derives node dimensions from label content with consistent padding", () => {
+    const swSize = measureNodeDimensions("sw1 (RouterOS)\nSwitch", "switch");
+    const apSize = measureNodeDimensions("ap1 (OpenWrt)\n2 SSIDs", "ap");
+    const r1Size = measureNodeDimensions("r1 (FRR)\n2/2 Full", "router");
+    const r3Size = measureNodeDimensions("r3 (RouterOS)\n2/2 Full", "router");
+    const hostSize = measureNodeDimensions("h1", "host");
+    const branchHostSize = measureNodeDimensions("h_br1", "host");
+
+    expect(swSize.width).toBeGreaterThan(r1Size.width);
+    expect(apSize.width).toBeGreaterThan(r1Size.width);
+    expect(r3Size.width).toBeGreaterThan(r1Size.width);
+    expect(swSize.height).toBe(r1Size.height);
+    expect(swSize.height).toBeGreaterThan(hostSize.height);
+    expect(branchHostSize.width).toBeGreaterThanOrEqual(hostSize.width);
   });
 
   it("computes non-overlapping layered positions for labs without preset positions", () => {
