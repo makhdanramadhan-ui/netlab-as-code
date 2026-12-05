@@ -38,10 +38,15 @@ from netlab.dashboard.schemas import (
     ErrorResponse,
     JobAcceptedResponse,
     LabFileOut,
+    LabPositionsResponse,
+    LabPositionsUpdateRequest,
     LabReportResponse,
     LabSummaryOut,
+    NodePositionOut,
     SwitchActiveLabRequest,
 )
+from netlab.dashboard.topology import parse_topology
+from netlab.expectations import ExpectationsError, PositionHint, delete_positions, save_positions
 from netlab.importer import (
     PKT_INSTALL_COMMAND,
     import_config_dir,
@@ -284,6 +289,58 @@ def get_lab_report(name: str, labs_dir: LabsDirDep) -> LabReportResponse:
 )
 def get_lab_files(name: str, labs_dir: LabsDirDep) -> list[LabFileOut]:
     return list_lab_files(labs_dir, name, DEFAULT_REPO_ROOT)
+
+
+@router.put(
+    "/{name}/positions",
+    response_model=LabPositionsResponse,
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+def update_lab_positions(
+    name: str,
+    req: LabPositionsUpdateRequest,
+    labs_dir: LabsDirDep,
+    notifier: StateNotifierDep,
+) -> LabPositionsResponse:
+    lab_dir = require_lab_dir(labs_dir, name)
+    topo_nodes, _ = parse_topology(lab_dir / "topology.clab.yml")
+    known_nodes = {node.name for node in topo_nodes}
+    unknown_nodes = sorted(k for k in req.positions if k not in known_nodes)
+    if unknown_nodes:
+        raise ApiError(
+            422,
+            "unknown_node",
+            f"Unknown node(s) in positions: {', '.join(unknown_nodes)}",
+            details={"unknown_nodes": unknown_nodes, "known_nodes": sorted(known_nodes)},
+        )
+    hints = {k: PositionHint(x=v.x, y=v.y) for k, v in req.positions.items()}
+    try:
+        merged = save_positions(lab_dir / "expectations.yml", hints)
+    except ExpectationsError as exc:
+        raise ApiError(422, "invalid_positions", str(exc)) from exc
+    if get_lab_name() == name:
+        notifier.notify()
+    return LabPositionsResponse(
+        lab=name,
+        positions={k: NodePositionOut(x=v.x, y=v.y) for k, v in merged.items()},
+    )
+
+
+@router.delete(
+    "/{name}/positions",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"model": ErrorResponse}},
+)
+def delete_lab_positions(
+    name: str,
+    labs_dir: LabsDirDep,
+    notifier: StateNotifierDep,
+) -> Response:
+    lab_dir = require_lab_dir(labs_dir, name)
+    delete_positions(lab_dir / "expectations.yml")
+    if get_lab_name() == name:
+        notifier.notify()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete(

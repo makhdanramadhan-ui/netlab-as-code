@@ -1,9 +1,13 @@
+import os
+import tempfile
 from ipaddress import ip_address, ip_interface
 from pathlib import Path
 from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap
 
 from netlab.firewall import load_firewall_policy
 from netlab.lab import parse_topology_host_ips, resolve_lab_paths
@@ -205,3 +209,86 @@ def resolve_host_ip(
         return topo_ips[target]
 
     raise ExpectationsError(f"Cannot resolve host '{target}' to an IP address")
+
+
+def _roundtrip_yaml() -> YAML:
+    ryaml = YAML()
+    ryaml.preserve_quotes = True
+    return ryaml
+
+
+def _atomic_write_yaml(ryaml: YAML, data: CommentedMap, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            ryaml.dump(data, handle)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def save_positions(path: Path, positions: dict[str, PositionHint]) -> dict[str, PositionHint]:
+    ryaml = _roundtrip_yaml()
+    if path.exists():
+        loaded = ryaml.load(path.read_text(encoding="utf-8"))
+        if loaded is None:
+            data = CommentedMap()
+        elif isinstance(loaded, CommentedMap):
+            data = loaded
+        elif isinstance(loaded, dict):
+            data = CommentedMap(loaded)
+        else:
+            raise ExpectationsError(f"{path}: <root>: expected YAML mapping")
+    else:
+        data = CommentedMap()
+        ryaml.explicit_start = True
+
+    existing = data.get("positions")
+    if isinstance(existing, CommentedMap):
+        pos_map = existing
+    elif isinstance(existing, dict):
+        pos_map = CommentedMap(existing)
+        data["positions"] = pos_map
+    else:
+        pos_map = CommentedMap()
+        if "hosts" in data:
+            keys = list(data.keys())
+            data.insert(keys.index("hosts") + 1, "positions", pos_map)
+        else:
+            data["positions"] = pos_map
+
+    for node_name, hint in positions.items():
+        entry = CommentedMap([("x", hint.x), ("y", hint.y)])
+        entry.fa.set_flow_style()
+        pos_map[node_name] = entry
+
+    try:
+        validated = LabExpectations.model_validate(dict(data))
+    except ValidationError as exc:
+        raise ExpectationsError(_format_validation_error(path, exc)) from exc
+
+    _atomic_write_yaml(ryaml, data, path)
+    return dict(validated.positions)
+
+
+def delete_positions(path: Path) -> None:
+    if not path.exists():
+        return
+    ryaml = _roundtrip_yaml()
+    loaded = ryaml.load(path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, dict) or "positions" not in loaded:
+        return
+    data = loaded if isinstance(loaded, CommentedMap) else CommentedMap(loaded)
+    del data["positions"]
+    _atomic_write_yaml(ryaml, data, path)

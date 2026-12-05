@@ -367,3 +367,86 @@ def test_dashboard_non_default_port_prints_url(
         "host": "127.0.0.1",
         "port": free_port,
     }
+
+
+def test_lab_positions_put_merge_delete_and_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lab_store, "list_running_containers", lambda: set())
+    labs_dir = _seed_labs(tmp_path)
+    exp_path = labs_dir / "sample" / "expectations.yml"
+    exp_path.write_text(
+        "---\n"
+        "# top comment\n"
+        "hosts:\n"
+        "  h1: 10.1.1.10/24  # inline host comment\n"
+        "  h2: 10.1.4.10/24\n"
+        "\n"
+        "positions:\n"
+        "  r1: {x: 10, y: 20}\n"
+        "  r2: {x: 30, y: 40}\n"
+        "\n"
+        "# reachability section\n"
+        "reachability:\n"
+        "  - {src: h1, dst: h2, expect: allow, protocol: icmp}\n",
+        encoding="utf-8",
+    )
+
+    app = create_app(db_path=tmp_path / "dash.db", labs_dir=labs_dir, static_dir=None)
+    with TestClient(app) as client:
+        missing_lab = client.put(
+            "/api/labs/nonexistent/positions",
+            json={"positions": {"r1": {"x": 100, "y": 200}}},
+        )
+        assert missing_lab.status_code == 404
+        assert missing_lab.json()["error"]["code"] == "lab_not_found"
+
+        unknown_node = client.put(
+            "/api/labs/sample/positions",
+            json={"positions": {"bogus": {"x": 100, "y": 200}}},
+        )
+        assert unknown_node.status_code == 422
+        assert unknown_node.json()["error"]["code"] == "unknown_node"
+        assert unknown_node.json()["error"]["details"]["unknown_nodes"] == ["bogus"]
+
+        partial = client.put(
+            "/api/labs/sample/positions",
+            json={"positions": {"r1": {"x": 200, "y": 120}}},
+        )
+        assert partial.status_code == 200
+        body = partial.json()
+        assert body["lab"] == "sample"
+        assert body["positions"] == {
+            "r1": {"x": 200.0, "y": 120.0},
+            "r2": {"x": 30.0, "y": 40.0},
+        }
+
+        lab_state = client.get("/api/lab")
+        assert lab_state.status_code == 200
+        by_name = {n["name"]: n["position"] for n in lab_state.json()["nodes"]}
+        assert by_name["r1"] == {"x": 200.0, "y": 120.0}
+        assert by_name["r2"] == {"x": 30.0, "y": 40.0}
+
+        saved_text = exp_path.read_text(encoding="utf-8")
+        assert "# top comment" in saved_text
+        assert "# inline host comment" in saved_text
+        assert "# reachability section" in saved_text
+        assert saved_text.index("hosts:") < saved_text.index("positions:")
+        assert saved_text.index("positions:") < saved_text.index("reachability:")
+
+        del_missing = client.delete("/api/labs/nonexistent/positions")
+        assert del_missing.status_code == 404
+
+        deleted = client.delete("/api/labs/sample/positions")
+        assert deleted.status_code == 204
+
+        after_del = client.get("/api/lab")
+        assert after_del.status_code == 200
+        by_name_after = {n["name"]: n["position"] for n in after_del.json()["nodes"]}
+        assert by_name_after["r1"] is None
+        assert by_name_after["r2"] is None
+
+        deleted_text = exp_path.read_text(encoding="utf-8")
+        assert "positions:" not in deleted_text
+        assert "# top comment" in deleted_text
+        assert "# reachability section" in deleted_text

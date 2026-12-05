@@ -837,6 +837,7 @@ dependencies = [
     { name = "ntc-templates" },
     { name = "python-multipart" },
     { name = "pyyaml" },
+    { name = "ruamel-yaml" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -859,6 +860,7 @@ requires-dist = [
     { name = "ntc-templates", specifier = "==7.0.0" },
     { name = "python-multipart", specifier = ">=0.0.34" },
     { name = "pyyaml", specifier = "==6.0.2" },
+    { name = "ruamel-yaml", specifier = ">=0.19.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.55.0" },
 ]
 

@@ -43,6 +43,8 @@ class ApWirelessResponse(BaseModel):
 
 
 class NodePositionOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     x: float
     y: float
 
@@ -369,3 +371,14 @@ class LabReportResponse(BaseModel):
 class LabFileOut(BaseModel):
     path: str
     purpose: str
+
+
+class LabPositionsUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    positions: dict[str, NodePositionOut]
+
+
+class LabPositionsResponse(BaseModel):
+    lab: str
+    positions: dict[str, NodePositionOut]
