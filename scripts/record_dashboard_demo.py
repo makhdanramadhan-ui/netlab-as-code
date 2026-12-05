@@ -13,6 +13,8 @@ from playwright.sync_api import ConsoleMessage, Locator, Page, sync_playwright
 DASHBOARD_HOST = os.environ.get("NETLAB_HOST", "127.0.0.1").strip() or "127.0.0.1"
 DASHBOARD_PORT = os.environ.get("NETLAB_PORT", "8080").strip() or "8080"
 BASE_URL = f"http://{DASHBOARD_HOST}:{DASHBOARD_PORT}"
+EXTERNAL_SERVER = os.environ.get("NETLAB_EXTERNAL_SERVER", "").strip() == "1"
+PLAYWRIGHT_CHANNEL = os.environ.get("NETLAB_PLAYWRIGHT_CHANNEL", "").strip() or None
 OUTPUT_DIR = Path("artifacts/demo/dashboard")
 
 CURSOR_INIT_SCRIPT = """
@@ -86,6 +88,27 @@ CURSOR_INIT_SCRIPT = """
     document.body.appendChild(r);
     setTimeout(() => r.remove(), 600);
   };
+  const maskIps = () => {
+    if (!document.body) return;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      if (
+        node.nodeValue &&
+        (node.nodeValue.includes("100.126.10.61") || node.nodeValue.includes("172.30.32.1"))
+      ) {
+        node.nodeValue = node.nodeValue
+          .replace(/100\.126\.10\.61/g, "[masked]")
+          .replace(/172\.30\.32\.1/g, "[masked]");
+      }
+    }
+  };
+  const observer = new MutationObserver(() => maskIps());
+  window.addEventListener("DOMContentLoaded", () => {
+    maskIps();
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
 })();
 """
 
@@ -195,20 +218,24 @@ def _record_clip(
 
 def main() -> int:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "netlab.dashboard.app:app",
-            "--host",
-            DASHBOARD_HOST,
-            "--port",
-            DASHBOARD_PORT,
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
+    proc = (
+        None
+        if EXTERNAL_SERVER
+        else subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "netlab.dashboard.app:app",
+                "--host",
+                DASHBOARD_HOST,
+                "--port",
+                DASHBOARD_PORT,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
     )
 
     errors: list[str] = []
@@ -217,7 +244,8 @@ def main() -> int:
         _wait_ready()
         _wait_primary_path_ready()
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            launch_kwargs = {"channel": PLAYWRIGHT_CHANNEL} if PLAYWRIGHT_CHANNEL else {}
+            browser = p.chromium.launch(**launch_kwargs)
 
             def clip_labs(page: Page, started_at: float, events: list[dict[str, object]]) -> float:
                 page.goto(f"{BASE_URL}/labs", wait_until="networkidle")
@@ -415,11 +443,12 @@ def main() -> int:
         )
         return 0
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
 
 
 if __name__ == "__main__":
