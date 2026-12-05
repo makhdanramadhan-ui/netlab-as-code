@@ -133,8 +133,13 @@ def _attach_error_listeners(page: Page, errors: list[str]) -> None:
     def on_pageerror(err: Exception) -> None:
         errors.append(f"pageerror: {err}")
 
+    def on_response(resp: object) -> None:
+        if getattr(resp, "status", 0) == 404:
+            errors.append(f"http.404: {getattr(resp, 'url', '')}")
+
     page.on("console", on_console)
     page.on("pageerror", on_pageerror)
+    page.on("response", on_response)
 
 
 def _click_with_cursor(
@@ -214,10 +219,54 @@ def main() -> int:
         with sync_playwright() as p:
             browser = p.chromium.launch()
 
+            def clip_labs(page: Page, started_at: float, events: list[dict[str, object]]) -> float:
+                page.goto(f"{BASE_URL}/labs", wait_until="networkidle")
+                page.get_by_role("heading", name="Labs", exact=True).wait_for(timeout=10000)
+                main_area = page.locator("main")
+                main_area.get_by_text("Sample Multi-Vendor Lab", exact=True).wait_for(timeout=10000)
+                main_area.get_by_text("Branch Hub-and-Spoke Lab", exact=True).wait_for(
+                    timeout=10000
+                )
+                main_area.get_by_text("Cisco IOS Import Demo", exact=True).wait_for(timeout=10000)
+                trim_start = max(0.0, time.monotonic() - started_at)
+                events.append({"t": round(trim_start, 2), "event": "labs_loaded"})
+                page.wait_for_timeout(2400)
+
+                lab_select = page.get_by_label("Switch active lab")
+                _click_with_cursor(page, lab_select, events, started_at, "switch_lab_branch")
+                lab_select.select_option("branch")
+                page.wait_for_timeout(1200)
+
+                topo_link = page.get_by_role("link", name="Topology", exact=True)
+                _click_with_cursor(page, topo_link, events, started_at, "navigate_topology_branch")
+                page.locator('[data-testid="topology-graph"][data-node-count="7"]').wait_for(
+                    timeout=15000
+                )
+                page.wait_for_timeout(1800)
+
+                _click_with_cursor(page, lab_select, events, started_at, "switch_lab_sample")
+                lab_select.select_option("sample")
+                page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
+                    timeout=15000
+                )
+                page.wait_for_timeout(1200)
+
+                labs_link = page.get_by_role("link", name="Labs", exact=True)
+                _click_with_cursor(page, labs_link, events, started_at, "navigate_labs")
+                page.get_by_role("heading", name="Labs", exact=True).wait_for(timeout=10000)
+                page.wait_for_timeout(1000)
+                open_btn = main_area.get_by_role("button", name="Open", exact=True).first
+                _click_with_cursor(page, open_btn, events, started_at, "open_sample_lab")
+                page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
+                    timeout=15000
+                )
+                page.wait_for_timeout(1500)
+                return trim_start
+
             def clip_topology(
                 page: Page, started_at: float, events: list[dict[str, object]]
             ) -> float:
-                page.goto(f"{BASE_URL}/", wait_until="networkidle")
+                page.goto(f"{BASE_URL}/topology", wait_until="networkidle")
                 page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
                     timeout=20000
                 )
@@ -234,7 +283,17 @@ def main() -> int:
                 ):
                     btn = page.get_by_role("button", name=node_label, exact=True)
                     _click_with_cursor(page, btn, events, started_at, f"select_{node_label}")
-                    page.wait_for_timeout(2500)
+                    page.wait_for_timeout(2200)
+
+                light_btn = page.get_by_role("button", name="Switch to light theme")
+                _click_with_cursor(page, light_btn, events, started_at, "theme_light")
+                page.locator('html[data-theme="light"]').wait_for(timeout=5000)
+                page.wait_for_timeout(2000)
+
+                dark_btn = page.get_by_role("button", name="Switch to dark theme")
+                _click_with_cursor(page, dark_btn, events, started_at, "theme_dark")
+                page.locator('html[data-theme="dark"]').wait_for(timeout=5000)
+                page.wait_for_timeout(1600)
                 return trim_start
 
             def clip_routing(
@@ -305,7 +364,7 @@ def main() -> int:
 
             def clip_chaos(page: Page, started_at: float, events: list[dict[str, object]]) -> float:
                 page.goto(f"{BASE_URL}/chaos", wait_until="networkidle")
-                page.get_by_text("Lab: running", exact=True).wait_for(timeout=15000)
+                page.get_by_label("Lab: running").wait_for(timeout=15000)
                 page.get_by_text("Stream: connected", exact=True).wait_for(timeout=15000)
                 link_chip = page.locator("button", has_text="r1-eth1--r2-eth1")
                 link_chip.wait_for(timeout=15000)
@@ -339,12 +398,13 @@ def main() -> int:
                 page.wait_for_timeout(3500)
                 return trim_start
 
-            _record_clip(browser, "01_dashboard_topology", errors, all_events, clip_topology)
-            _record_clip(browser, "02_dashboard_routing", errors, all_events, clip_routing)
+            _record_clip(browser, "01_dashboard_labs", errors, all_events, clip_labs)
+            _record_clip(browser, "02_dashboard_topology", errors, all_events, clip_topology)
+            _record_clip(browser, "03_dashboard_routing", errors, all_events, clip_routing)
             _record_clip(
-                browser, "03_dashboard_policy_tests", errors, all_events, clip_policy_tests
+                browser, "04_dashboard_policy_tests", errors, all_events, clip_policy_tests
             )
-            _record_clip(browser, "04_dashboard_chaos", errors, all_events, clip_chaos)
+            _record_clip(browser, "05_dashboard_chaos", errors, all_events, clip_chaos)
             browser.close()
 
         if errors:

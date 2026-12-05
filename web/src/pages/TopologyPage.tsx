@@ -242,7 +242,7 @@ export function TopologyPage({
             <h2 className="panel-title">Inspector</h2>
           </div>
 
-          {!selection ? (
+          {!selectedNode && !selectedLink ? (
             <p className="empty-state">Select a router, host, or link in the graph.</p>
           ) : null}
 
