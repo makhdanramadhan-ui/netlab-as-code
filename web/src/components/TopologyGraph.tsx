@@ -2,11 +2,27 @@ import { useEffect, useRef } from "react";
 import cytoscape, { type Core } from "cytoscape";
 import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
 import {
+  NODE_FONT_SIZE,
   buildGraphElements,
   buildGraphStyle,
   hasPresetPositions,
   scalePresetPosition,
 } from "../lib/topologyGraph";
+
+function fitGraphToContainer(cy: Core, container: HTMLDivElement): void {
+  if (cy.elements().length === 0) {
+    return;
+  }
+  cy.fit(undefined, 12);
+  if (container.clientWidth > 0 && container.clientWidth < 480) {
+    const minReadableZoom = 10.5 / NODE_FONT_SIZE;
+    if (cy.zoom() < minReadableZoom) {
+      cy.zoom(minReadableZoom);
+      const core = cy.nodes('[role = "router"], [role = "switch"]');
+      cy.center(core.length > 0 ? core : undefined);
+    }
+  }
+}
 
 export type TopologySelection =
   | { kind: "node"; id: string }
@@ -71,9 +87,7 @@ export function TopologyGraph({
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
             cy.resize();
-            if (cy.elements().length > 0) {
-              cy.fit(undefined, 20);
-            }
+            fitGraphToContainer(cy, container);
           })
         : null;
     resizeObserver?.observe(container);
@@ -119,7 +133,12 @@ export function TopologyGraph({
             },
       ).run();
     });
-    cy.fit(undefined, 20);
+    const container = containerRef.current;
+    if (container) {
+      fitGraphToContainer(cy, container);
+    } else {
+      cy.fit(undefined, 12);
+    }
   }, [nodes, links, neighbors]);
 
   useEffect(() => {
@@ -157,6 +176,7 @@ export function TopologyGraph({
           <span className="legend-swatch" style={{ backgroundColor: "var(--neutral)" }} />
           Unknown / stopped
         </span>
+        <span className="graph-pan-hint">Drag to pan, pinch or scroll to zoom</span>
       </div>
       {onSelect ? (
         <div className="chip-list" aria-label="Topology elements">

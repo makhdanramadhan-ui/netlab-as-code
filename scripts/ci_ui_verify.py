@@ -133,38 +133,98 @@ def _assert_graph_edge_labels_clear(page: Page, label: str) -> None:
             const cy = el && el._cyreg && el._cyreg.cy;
             if (!cy) return [{ error: 'missing cytoscape instance' }];
             const zoom = cy.zoom();
-            const trunk = cy.getElementById('r1-eth3--sw1-ether2');
-            if (!trunk || trunk.length === 0) return [];
-            const mid = trunk.renderedMidpoint();
-            const text = String(trunk.data('label') || '');
-            const fontSize = (parseFloat(trunk.style('font-size')) || 9) * zoom;
-            const maxW = (parseFloat(trunk.style('text-max-width')) || 76) * zoom;
-            const singleW = text.length * fontSize * 0.56;
-            const estW = Math.min(singleW, maxW) + 4 * zoom;
-            const lines = Math.max(1, Math.ceil(singleW / maxW));
-            const estH = lines * fontSize * 1.25 + 4 * zoom;
-            const labelBb = {
-                x1: mid.x - estW / 2,
-                x2: mid.x + estW / 2,
-                y1: mid.y - estH / 2,
-                y2: mid.y + estH / 2,
-            };
+            const nodeBoxes = cy.nodes().map((n) => ({
+                id: n.id(),
+                bb: n.renderedBoundingBox({ includeLabels: false }),
+            }));
+            const edgeBoxes = cy.edges().map((e) => {
+                const mid = e.renderedMidpoint();
+                const text = String(e.data('displayLabel') || e.data('label') || '');
+                const offsetY = (Number(e.data('labelOffsetY')) || 0) * zoom;
+                const fontSize = (parseFloat(e.style('font-size')) || 18) * zoom;
+                const maxW = (parseFloat(e.style('text-max-width')) || 130) * zoom;
+                const linesRaw = text.split('\\n');
+                const longest = Math.max(...linesRaw.map((l) => l.length), 1);
+                const singleW = longest * fontSize * 0.56;
+                const estW = Math.min(singleW, maxW) + 8 * zoom;
+                const lines = Math.max(linesRaw.length, Math.ceil(singleW / maxW));
+                const estH = lines * fontSize * 1.2 + 8 * zoom;
+                const cyMidY = mid.y + offsetY;
+                return {
+                    id: e.id(),
+                    bb: {
+                        x1: mid.x - estW / 2,
+                        x2: mid.x + estW / 2,
+                        y1: cyMidY - estH / 2,
+                        y2: cyMidY + estH / 2,
+                    },
+                };
+            });
             const hits = [];
-            for (const nodeId of ['r1', 'sw1']) {
-                const node = cy.getElementById(nodeId);
-                if (!node || node.length === 0) continue;
-                const bb = node.renderedBoundingBox({ includeLabels: false });
-                const overlapsX = labelBb.x1 < bb.x2 && labelBb.x2 > bb.x1;
-                const overlapsY = labelBb.y1 < bb.y2 && labelBb.y2 > bb.y1;
-                if (overlapsX && overlapsY) {
-                    hits.push({ edge: trunk.id(), node: nodeId });
+            const overlapsBox = (a, b) =>
+                a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+            for (const e of edgeBoxes) {
+                for (const n of nodeBoxes) {
+                    if (overlapsBox(e.bb, n.bb)) {
+                        hits.push({ edge: e.id, node: n.id });
+                    }
+                }
+            }
+            for (let i = 0; i < edgeBoxes.length; i++) {
+                for (let j = i + 1; j < edgeBoxes.length; j++) {
+                    if (overlapsBox(edgeBoxes[i].bb, edgeBoxes[j].bb)) {
+                        hits.push({ edgeA: edgeBoxes[i].id, edgeB: edgeBoxes[j].id });
+                    }
                 }
             }
             return hits;
         }"""
     )
     if overlaps:
-        raise AssertionError(f"Graph edge label overlaps node on {label}: {overlaps}")
+        raise AssertionError(f"Graph edge label overlaps on {label}: {overlaps}")
+
+
+def _assert_graph_readability(
+    page: Page,
+    label: str,
+    min_node_px: float = 11.0,
+    min_edge_px: float = 9.0,
+    min_coverage_w: float = 0.70,
+) -> None:
+    metrics = page.evaluate(
+        """() => {
+            const el = document.querySelector('[data-testid="topology-graph"]');
+            const cy = el && el._cyreg && el._cyreg.cy;
+            if (!cy || cy.nodes().length === 0 || cy.edges().length === 0) {
+                return null;
+            }
+            const zoom = cy.zoom();
+            const bb = cy.elements().renderedBoundingBox({ includeLabels: false });
+            const nodeFontPx = (parseFloat(cy.nodes().first().style('font-size')) || 0) * zoom;
+            const edgeFontPx = (parseFloat(cy.edges().first().style('font-size')) || 0) * zoom;
+            const coverageW = el.clientWidth > 0 ? bb.w / el.clientWidth : 0;
+            return {
+                zoom: Number(zoom.toFixed(4)),
+                nodeFontPx: Number(nodeFontPx.toFixed(2)),
+                edgeFontPx: Number(edgeFontPx.toFixed(2)),
+                coverageW: Number(coverageW.toFixed(3)),
+            };
+        }"""
+    )
+    if not metrics:
+        raise AssertionError(f"Missing Cytoscape graph metrics on {label}")
+    if metrics["nodeFontPx"] < min_node_px:
+        raise AssertionError(
+            f"Node labels too small on {label}: {metrics['nodeFontPx']}px < {min_node_px}px"
+        )
+    if metrics["edgeFontPx"] < min_edge_px:
+        raise AssertionError(
+            f"Edge labels too small on {label}: {metrics['edgeFontPx']}px < {min_edge_px}px"
+        )
+    if metrics["coverageW"] < min_coverage_w:
+        raise AssertionError(
+            f"Graph width coverage too low on {label}: {metrics['coverageW']} < {min_coverage_w}"
+        )
 
 
 def _assert_cytoscape_graph(page: Page, expected_theme: str, expected_nodes: int) -> None:
@@ -227,7 +287,16 @@ def main() -> int:
             _assert_sidebar_full_height(page, "Topology 1440x900")
             _assert_inspector_tables_fit(page, "Topology 1440x900")
             _assert_graph_edge_labels_clear(page, "Topology 1440x900")
+            _assert_graph_readability(page, "Topology 1440x900")
             page.screenshot(path=str(ARTIFACTS_DIR / "topology-1440x900.png"), full_page=True)
+
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.wait_for_timeout(300)
+            _assert_inspector_tables_fit(page, "Topology 1280x800")
+            _assert_graph_edge_labels_clear(page, "Topology 1280x800")
+            _assert_graph_readability(page, "Topology 1280x800")
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.wait_for_timeout(300)
 
             _assert_cytoscape_graph(page, "dark", 11)
             page.get_by_role("button", name="Switch to light theme").click()

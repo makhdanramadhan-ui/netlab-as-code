@@ -1,4 +1,4 @@
-import type { ElementDefinition, StylesheetStyle } from "cytoscape";
+import type { EdgeSingular, ElementDefinition, StylesheetStyle } from "cytoscape";
 import type { LinkState, LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
 
 export type GraphTheme = "dark" | "light";
@@ -74,6 +74,9 @@ function edgeColor(state: string, tokens: GraphThemeTokens): string {
   return tokens.linkUnknown;
 }
 
+export const NODE_FONT_SIZE = 22;
+export const EDGE_FONT_SIZE = 18;
+
 export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
   const tokens = GRAPH_THEME_TOKENS[theme];
   return [
@@ -84,13 +87,13 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
         "text-wrap": "wrap",
         "text-valign": "center",
         "text-halign": "center",
-        "font-size": 12,
+        "font-size": NODE_FONT_SIZE,
         "font-weight": 600,
         color: tokens.nodeText,
-        width: 98,
-        height: 46,
+        width: 146,
+        height: 60,
         shape: "round-rectangle",
-        "border-width": 2,
+        "border-width": 2.5,
       },
     },
     {
@@ -105,8 +108,8 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
       style: {
         "background-color": tokens.switchBg,
         "border-color": tokens.switchBorder,
-        width: 112,
-        height: 48,
+        width: 158,
+        height: 62,
       },
     },
     {
@@ -114,8 +117,8 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
       style: {
         "background-color": tokens.apBg,
         "border-color": tokens.apBorder,
-        width: 124,
-        height: 48,
+        width: 158,
+        height: 62,
       },
     },
     {
@@ -123,8 +126,8 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
       style: {
         "background-color": tokens.hostBg,
         "border-color": tokens.hostBorder,
-        width: 58,
-        height: 38,
+        width: 68,
+        height: 44,
       },
     },
     {
@@ -137,18 +140,19 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
     {
       selector: "edge",
       style: {
-        width: 3.5,
+        width: 4,
         "curve-style": "bezier",
-        label: "data(label)",
-        "font-size": 9,
+        label: "data(displayLabel)",
+        "font-size": EDGE_FONT_SIZE,
+        "font-weight": 500,
         "text-wrap": "wrap",
-        "text-max-width": "76px",
+        "text-max-width": "130px",
         "text-rotation": "none",
-        "text-margin-y": 0,
+        "text-margin-y": (ele: EdgeSingular) => Number(ele.data("labelOffsetY") ?? 0),
         color: tokens.edgeText,
         "text-background-color": tokens.edgeTextBg,
-        "text-background-opacity": 0.92,
-        "text-background-padding": "2px",
+        "text-background-opacity": 0.94,
+        "text-background-padding": "4px",
         "text-background-shape": "roundrectangle",
         "line-color": (ele) => edgeColor(String(ele.data("state")), tokens),
         "target-arrow-color": (ele) => edgeColor(String(ele.data("state")), tokens),
@@ -179,8 +183,8 @@ export interface NodePosition {
 }
 
 export const PRESET_LAYOUT_SCALE = {
-  x: 1.16,
-  y: 1.1,
+  x: 1.08,
+  y: 1.38,
 } as const;
 
 export function scalePresetPosition(pos: NodePosition): NodePosition {
@@ -261,6 +265,35 @@ export function formatLinkLabel(
   return base;
 }
 
+function shortenIface(iface: string): string {
+  return iface.replace(/^ether(\d+)/, "e$1");
+}
+
+export function formatCompactLinkLabel(
+  link: LinkStatus,
+  nodeMap?: Map<string, NodeStatus>,
+): string {
+  const [a, b] = link.endpoints;
+  if (!a || !b) {
+    return link.id;
+  }
+  const aVlan = nodeMap?.get(a.node)?.port_vlans?.[a.interface];
+  const bVlan = nodeMap?.get(b.node)?.port_vlans?.[b.interface];
+  const vlanTag = aVlan ?? bVlan;
+  const iface = shortenIface(aVlan ? a.interface : bVlan ? b.interface : a.interface);
+  if (vlanTag) {
+    if (vlanTag.startsWith("Trunk")) {
+      return `${iface} Trunk`;
+    }
+    const vlanMatch = vlanTag.match(/^VLAN\s+(\d+)$/i);
+    if (vlanMatch) {
+      return `${iface} V${vlanMatch[1]}`;
+    }
+    return `${iface} (${vlanTag})`;
+  }
+  return `${shortenIface(a.interface)}-${shortenIface(b.interface)}`;
+}
+
 export interface GraphNodeData {
   id: string;
   label: string;
@@ -277,6 +310,8 @@ export interface GraphEdgeData {
   source: string;
   target: string;
   label: string;
+  displayLabel: string;
+  labelOffsetY: number;
   state: LinkState;
   routerToRouter: boolean;
 }
@@ -358,11 +393,16 @@ export function buildGraphElements(
     .filter((link) => link.endpoints.length === 2)
     .map((link) => {
       const [a, b] = link.endpoints;
+      const posA = nodeMap.get(a!.node)?.position;
+      const posB = nodeMap.get(b!.node)?.position;
+      const isHorizontal = posA != null && posB != null && Math.abs(posA.y - posB.y) < 20;
       const data: GraphEdgeData = {
         id: link.id,
         source: a!.node,
         target: b!.node,
         label: formatLinkLabel(link, nodeMap),
+        displayLabel: formatCompactLinkLabel(link, nodeMap),
+        labelOffsetY: isHorizontal ? -54 : 0,
         state: link.state,
         routerToRouter: isRouterToRouterLink(link, nodeMap),
       };
