@@ -1,7 +1,12 @@
 import { useEffect, useRef } from "react";
 import cytoscape, { type Core } from "cytoscape";
 import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
-import { buildGraphElements, buildGraphStyle, hasPresetPositions } from "../lib/topologyGraph";
+import {
+  buildGraphElements,
+  buildGraphStyle,
+  hasPresetPositions,
+  scalePresetPosition,
+} from "../lib/topologyGraph";
 
 export type TopologySelection =
   | { kind: "node"; id: string }
@@ -62,7 +67,19 @@ export function TopologyGraph({
 
     cyRef.current = cy;
 
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            cy.resize();
+            if (cy.elements().length > 0) {
+              cy.fit(undefined, 20);
+            }
+          })
+        : null;
+    resizeObserver?.observe(container);
+
     return () => {
+      resizeObserver?.disconnect();
       cy.destroy();
       cyRef.current = null;
     };
@@ -88,7 +105,10 @@ export function TopologyGraph({
       cy.add(elements);
       cy.layout(
         usePreset
-          ? { name: "preset" }
+          ? {
+              name: "preset",
+              transform: (_node, position) => scalePresetPosition(position),
+            }
           : {
               name: "cose",
               animate: false,
@@ -99,7 +119,7 @@ export function TopologyGraph({
             },
       ).run();
     });
-    cy.fit(undefined, 28);
+    cy.fit(undefined, 20);
   }, [nodes, links, neighbors]);
 
   useEffect(() => {
@@ -126,15 +146,15 @@ export function TopologyGraph({
       />
       <div className="graph-legend">
         <span className="legend-item">
-          <span className="legend-swatch" style={{ backgroundColor: "#22c55e" }} />
+          <span className="legend-swatch" style={{ backgroundColor: "var(--success)" }} />
           Link up
         </span>
         <span className="legend-item">
-          <span className="legend-swatch" style={{ backgroundColor: "#ef4444" }} />
+          <span className="legend-swatch" style={{ backgroundColor: "var(--danger)" }} />
           Link down
         </span>
         <span className="legend-item">
-          <span className="legend-swatch" style={{ backgroundColor: "#64748b" }} />
+          <span className="legend-swatch" style={{ backgroundColor: "var(--neutral)" }} />
           Unknown / stopped
         </span>
       </div>

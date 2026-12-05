@@ -185,8 +185,8 @@ export function TestsPage({ onNavigate }: { onNavigate?: (path: PageRoute) => vo
             {loading && !selectedRun ? (
               <p className="empty-state">Loading test results...</p>
             ) : !selectedRun ? (
-              <div className="empty-state">
-                No test runs recorded yet. Click{" "}
+              <div className="empty-state empty-state-inline">
+                <span>No test runs recorded yet.</span>
                 <button
                   type="button"
                   className="btn"
@@ -194,8 +194,10 @@ export function TestsPage({ onNavigate }: { onNavigate?: (path: PageRoute) => vo
                   onClick={() => void handleRunTests()}
                 >
                   Run tests
-                </button>{" "}
-                or run <span className="mono">make test</span> in a terminal.{" "}
+                </button>
+                <span>
+                  or run <span className="mono">make test</span> in a terminal.
+                </span>
                 {onNavigate ? (
                   <button type="button" className="btn" onClick={() => onNavigate("/control")}>
                     Control

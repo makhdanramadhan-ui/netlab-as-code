@@ -112,7 +112,8 @@ export function Sidebar({
         className={`sidebar${drawerOpen ? " sidebar-open" : ""}`}
         aria-label="Sidebar"
       >
-        <div className="sidebar-top">
+        <div className="sidebar-inner">
+          <div className="sidebar-top">
           <div className="sidebar-brand">
             <a
               href="/labs"
@@ -203,6 +204,7 @@ export function Sidebar({
               <span className="theme-label">{theme === "dark" ? "Light" : "Dark"}</span>
             </button>
           </div>
+        </div>
         </div>
       </aside>
     </>

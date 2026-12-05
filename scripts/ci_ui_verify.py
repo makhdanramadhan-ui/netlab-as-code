@@ -81,6 +81,92 @@ def _assert_no_horizontal_overflow(page: Page, label: str) -> None:
         )
 
 
+def _assert_sidebar_full_height(page: Page, label: str) -> None:
+    dims = page.evaluate(
+        """() => {
+            const sidebar = document.querySelector('#primary-sidebar');
+            const rect = sidebar ? sidebar.getBoundingClientRect() : null;
+            return {
+                sidebarHeight: rect ? Math.round(rect.height) : 0,
+                docHeight: document.documentElement.scrollHeight,
+            };
+        }"""
+    )
+    if dims["sidebarHeight"] + 1 < dims["docHeight"]:
+        raise AssertionError(
+            f"Sidebar shorter than document on {label}: "
+            f"sidebarHeight={dims['sidebarHeight']} < docHeight={dims['docHeight']}"
+        )
+
+
+def _assert_inspector_tables_fit(page: Page, label: str) -> None:
+    overflows = page.evaluate(
+        """() => {
+            const panel = document.querySelector('.inspector-panel');
+            if (!panel) return [];
+            const pRect = panel.getBoundingClientRect();
+            const bad = [];
+            panel.querySelectorAll('.table-wrap').forEach((wrap) => {
+                const tbl = wrap.querySelector('table');
+                if (!tbl) return;
+                const tRect = tbl.getBoundingClientRect();
+                if (tbl.scrollWidth > wrap.clientWidth + 1 || tRect.right > pRect.right + 1) {
+                    bad.push({
+                        tableScrollWidth: tbl.scrollWidth,
+                        wrapClientWidth: wrap.clientWidth,
+                        tableRight: Math.round(tRect.right),
+                        panelRight: Math.round(pRect.right),
+                    });
+                }
+            });
+            return bad;
+        }"""
+    )
+    if overflows:
+        raise AssertionError(f"Inspector table overflows panel on {label}: {overflows}")
+
+
+def _assert_graph_edge_labels_clear(page: Page, label: str) -> None:
+    overlaps = page.evaluate(
+        """() => {
+            const el = document.querySelector('[data-testid="topology-graph"]');
+            const cy = el && el._cyreg && el._cyreg.cy;
+            if (!cy) return [{ error: 'missing cytoscape instance' }];
+            const zoom = cy.zoom();
+            const trunk = cy.getElementById('r1-eth3--sw1-ether2');
+            if (!trunk || trunk.length === 0) return [];
+            const mid = trunk.renderedMidpoint();
+            const text = String(trunk.data('label') || '');
+            const fontSize = (parseFloat(trunk.style('font-size')) || 9) * zoom;
+            const maxW = (parseFloat(trunk.style('text-max-width')) || 76) * zoom;
+            const singleW = text.length * fontSize * 0.56;
+            const estW = Math.min(singleW, maxW) + 4 * zoom;
+            const lines = Math.max(1, Math.ceil(singleW / maxW));
+            const estH = lines * fontSize * 1.25 + 4 * zoom;
+            const labelBb = {
+                x1: mid.x - estW / 2,
+                x2: mid.x + estW / 2,
+                y1: mid.y - estH / 2,
+                y2: mid.y + estH / 2,
+            };
+            const hits = [];
+            for (const nodeId of ['r1', 'sw1']) {
+                const node = cy.getElementById(nodeId);
+                if (!node || node.length === 0) continue;
+                const bb = node.renderedBoundingBox({ includeLabels: false });
+                const overlapsX = labelBb.x1 < bb.x2 && labelBb.x2 > bb.x1;
+                const overlapsY = labelBb.y1 < bb.y2 && labelBb.y2 > bb.y1;
+                if (overlapsX && overlapsY) {
+                    hits.push({ edge: trunk.id(), node: nodeId });
+                }
+            }
+            return hits;
+        }"""
+    )
+    if overlaps:
+        raise AssertionError(f"Graph edge label overlaps node on {label}: {overlaps}")
+
+
 def _assert_cytoscape_graph(page: Page, expected_theme: str, expected_nodes: int) -> None:
     state = page.evaluate(
         """() => {
@@ -138,6 +224,9 @@ def main() -> int:
             page.get_by_text("Full/-").first.wait_for(timeout=45000)
             page.get_by_text("Wireless Access Points").first.wait_for(timeout=10000)
             page.get_by_text("Corp-Users (VLAN 10)").first.wait_for(timeout=10000)
+            _assert_sidebar_full_height(page, "Topology 1440x900")
+            _assert_inspector_tables_fit(page, "Topology 1440x900")
+            _assert_graph_edge_labels_clear(page, "Topology 1440x900")
             page.screenshot(path=str(ARTIFACTS_DIR / "topology-1440x900.png"), full_page=True)
 
             _assert_cytoscape_graph(page, "dark", 11)
@@ -202,6 +291,7 @@ def main() -> int:
             page.get_by_role("button", name="Run tests", exact=True).wait_for(timeout=120000)
             page.get_by_text("succeeded", exact=True).first.wait_for(timeout=10000)
             page.get_by_text(re.compile(r"^\d+/\d+ passed$")).first.wait_for(timeout=15000)
+            _assert_sidebar_full_height(page, "Tests 1440x900")
             page.screenshot(path=str(ARTIFACTS_DIR / "tests-1440x900.png"), full_page=True)
 
             page.get_by_role("link", name="Policy", exact=True).click()

@@ -237,7 +237,7 @@ export function TopologyPage({
           )}
         </section>
 
-        <aside className="panel" aria-label="Selected element details">
+        <aside className="panel inspector-panel" aria-label="Selected element details">
           <div className="panel-header">
             <h2 className="panel-title">Inspector</h2>
           </div>
@@ -297,7 +297,7 @@ export function TopologyPage({
                         Interfaces ({routerIfaces.router_id})
                       </h3>
                       <div className="table-wrap">
-                        <table>
+                        <table className="inspector-table">
                           <thead>
                             <tr>
                               <th>Interface</th>
@@ -309,8 +309,12 @@ export function TopologyPage({
                           <tbody>
                             {routerIfaces.interfaces.map((iface) => (
                               <tr key={iface.name}>
-                                <td className="mono">{iface.name}</td>
-                                <td className="mono">{iface.addresses.join(", ")}</td>
+                                <td className="mono nowrap-cell">{iface.name}</td>
+                                <td className="mono addr-cell">
+                                  {iface.addresses.map((addr) => (
+                                    <div key={addr}>{addr}</div>
+                                  ))}
+                                </td>
                                 <td>
                                   {iface.oper_up === null ? (
                                     <StatusBadge label="unknown" tone="neutral" />
@@ -410,7 +414,7 @@ export function TopologyPage({
                                     />
                                   )}
                                 </td>
-                                <td className="mono">
+                                <td className="mono nowrap-cell">
                                   {iface.passive
                                     ? "passive"
                                     : iface.ospf_cost !== null

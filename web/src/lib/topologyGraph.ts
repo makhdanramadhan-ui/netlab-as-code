@@ -137,17 +137,19 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
     {
       selector: "edge",
       style: {
-        width: 4,
+        width: 3.5,
         "curve-style": "bezier",
         label: "data(label)",
-        "font-size": 10,
+        "font-size": 9,
         "text-wrap": "wrap",
+        "text-max-width": "76px",
         "text-rotation": "none",
         "text-margin-y": 0,
         color: tokens.edgeText,
         "text-background-color": tokens.edgeTextBg,
-        "text-background-opacity": 0.9,
+        "text-background-opacity": 0.92,
         "text-background-padding": "2px",
+        "text-background-shape": "roundrectangle",
         "line-color": (ele) => edgeColor(String(ele.data("state")), tokens),
         "target-arrow-color": (ele) => edgeColor(String(ele.data("state")), tokens),
       },
@@ -174,6 +176,18 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
 export interface NodePosition {
   x: number;
   y: number;
+}
+
+export const PRESET_LAYOUT_SCALE = {
+  x: 1.16,
+  y: 1.1,
+} as const;
+
+export function scalePresetPosition(pos: NodePosition): NodePosition {
+  return {
+    x: Math.round(pos.x * PRESET_LAYOUT_SCALE.x),
+    y: Math.round(pos.y * PRESET_LAYOUT_SCALE.y),
+  };
 }
 
 export function formatPlatformLabel(platform?: string): string {
