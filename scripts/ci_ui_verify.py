@@ -163,6 +163,13 @@ def _assert_graph_edge_labels_clear(page: Page, label: str) -> None:
             const hits = [];
             const overlapsBox = (a, b) =>
                 a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+            for (let i = 0; i < nodeBoxes.length; i++) {
+                for (let j = i + 1; j < nodeBoxes.length; j++) {
+                    if (overlapsBox(nodeBoxes[i].bb, nodeBoxes[j].bb)) {
+                        hits.push({ nodeA: nodeBoxes[i].id, nodeB: nodeBoxes[j].id });
+                    }
+                }
+            }
             for (const e of edgeBoxes) {
                 for (const n of nodeBoxes) {
                     if (overlapsBox(e.bb, n.bb)) {
@@ -188,6 +195,7 @@ def _assert_graph_readability(
     page: Page,
     label: str,
     min_node_px: float = 11.0,
+    max_node_px: float = 18.0,
     min_edge_px: float = 9.0,
     min_coverage_w: float = 0.70,
 ) -> None:
@@ -216,6 +224,10 @@ def _assert_graph_readability(
     if metrics["nodeFontPx"] < min_node_px:
         raise AssertionError(
             f"Node labels too small on {label}: {metrics['nodeFontPx']}px < {min_node_px}px"
+        )
+    if metrics["nodeFontPx"] > max_node_px + 0.05:
+        raise AssertionError(
+            f"Node labels too large on {label}: {metrics['nodeFontPx']}px > {max_node_px}px"
         )
     if metrics["edgeFontPx"] < min_edge_px:
         raise AssertionError(
@@ -334,9 +346,18 @@ def main() -> int:
 
             page.get_by_label("Switch active lab").select_option("branch")
             page.get_by_role("link", name="Topology", exact=True).click()
-            page.locator('[data-testid="topology-graph"]:not([data-node-count="11"])').wait_for(
+            page.locator('[data-testid="topology-graph"][data-node-count="7"]').wait_for(
                 timeout=15000
             )
+            page.wait_for_timeout(300)
+            _assert_graph_edge_labels_clear(page, "Topology branch 1440x900")
+            _assert_graph_readability(page, "Topology branch 1440x900")
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.wait_for_timeout(300)
+            _assert_graph_edge_labels_clear(page, "Topology branch 1280x800")
+            _assert_graph_readability(page, "Topology branch 1280x800")
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.wait_for_timeout(300)
             page.get_by_label("Switch active lab").select_option("sample")
             page.locator('[data-testid="topology-graph"][data-node-count="11"]').wait_for(
                 timeout=15000

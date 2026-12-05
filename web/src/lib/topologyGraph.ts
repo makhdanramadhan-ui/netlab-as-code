@@ -74,8 +74,10 @@ function edgeColor(state: string, tokens: GraphThemeTokens): string {
   return tokens.linkUnknown;
 }
 
-export const NODE_FONT_SIZE = 22;
-export const EDGE_FONT_SIZE = 18;
+export const NODE_FONT_SIZE = 23;
+export const EDGE_FONT_SIZE = 19;
+export const MAX_RENDERED_NODE_FONT_PX = 18;
+export const MIN_MOBILE_NODE_FONT_PX = 10.5;
 
 export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
   const tokens = GRAPH_THEME_TOKENS[theme];
@@ -90,7 +92,7 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
         "font-size": NODE_FONT_SIZE,
         "font-weight": 600,
         color: tokens.nodeText,
-        width: 146,
+        width: 158,
         height: 60,
         shape: "round-rectangle",
         "border-width": 2.5,
@@ -126,7 +128,7 @@ export function buildGraphStyle(theme: GraphTheme): StylesheetStyle[] {
       style: {
         "background-color": tokens.hostBg,
         "border-color": tokens.hostBorder,
-        width: 68,
+        width: 84,
         height: 44,
       },
     },
@@ -192,6 +194,96 @@ export function scalePresetPosition(pos: NodePosition): NodePosition {
     x: Math.round(pos.x * PRESET_LAYOUT_SCALE.x),
     y: Math.round(pos.y * PRESET_LAYOUT_SCALE.y),
   };
+}
+
+export function computeAutoPositions(
+  nodes: NodeStatus[],
+  links: LinkStatus[],
+): Map<string, NodePosition> {
+  const positions = new Map<string, NodePosition>();
+  if (nodes.length === 0) {
+    return positions;
+  }
+
+  const adj = new Map<string, string[]>();
+  const nodeMap = new Map<string, NodeStatus>();
+  for (const node of nodes) {
+    adj.set(node.name, []);
+    nodeMap.set(node.name, node);
+  }
+  for (const link of links) {
+    if (link.endpoints.length !== 2) {
+      continue;
+    }
+    const [a, b] = link.endpoints;
+    if (!a || !b || !adj.has(a.node) || !adj.has(b.node)) {
+      continue;
+    }
+    adj.get(a.node)!.push(b.node);
+    adj.get(b.node)!.push(a.node);
+  }
+
+  const pickRoot = (candidates: NodeStatus[]): string => {
+    const sorted = [...candidates].sort((a, b) => {
+      const aRouter = isRouterNode(a.name, a.role) ? 1 : 0;
+      const bRouter = isRouterNode(b.name, b.role) ? 1 : 0;
+      if (aRouter !== bRouter) {
+        return bRouter - aRouter;
+      }
+      const degDiff = (adj.get(b.name)?.length ?? 0) - (adj.get(a.name)?.length ?? 0);
+      if (degDiff !== 0) {
+        return degDiff;
+      }
+      return a.name.localeCompare(b.name);
+    });
+    return sorted[0]!.name;
+  };
+
+  const visited = new Set<string>();
+  const layers: string[][] = [];
+
+  while (visited.size < nodes.length) {
+    const remaining = nodes.filter((n) => !visited.has(n.name));
+    const root = pickRoot(remaining);
+    const startLayer = layers.length;
+    const queue: Array<{ id: string; depth: number }> = [{ id: root, depth: 0 }];
+    visited.add(root);
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const layerIdx = startLayer + current.depth;
+      while (layers.length <= layerIdx) {
+        layers.push([]);
+      }
+      layers[layerIdx]!.push(current.id);
+
+      const neighbors = [...(adj.get(current.id) ?? [])].sort((a, b) => a.localeCompare(b));
+      for (const next of neighbors) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push({ id: next, depth: current.depth + 1 });
+        }
+      }
+    }
+  }
+
+  const layerGapX = 320;
+  const rowGapY = 160;
+  const maxRows = Math.max(...layers.map((layer) => layer.length), 1);
+  const totalHeight = (maxRows - 1) * rowGapY;
+
+  layers.forEach((layer, colIdx) => {
+    const layerHeight = (layer.length - 1) * rowGapY;
+    const startY = (totalHeight - layerHeight) / 2;
+    layer.forEach((id, rowIdx) => {
+      positions.set(id, {
+        x: Math.round(colIdx * layerGapX),
+        y: Math.round(startY + rowIdx * rowGapY),
+      });
+    });
+  });
+
+  return positions;
 }
 
 export function formatPlatformLabel(platform?: string): string {
@@ -266,7 +358,11 @@ export function formatLinkLabel(
 }
 
 function shortenIface(iface: string): string {
-  return iface.replace(/^ether(\d+)/, "e$1");
+  return iface
+    .replace(/^GigabitEthernet/i, "Gi")
+    .replace(/^FastEthernet/i, "Fa")
+    .replace(/^Ethernet/i, "E")
+    .replace(/^ether(\d+)/, "e$1");
 }
 
 export function formatCompactLinkLabel(
@@ -395,14 +491,20 @@ export function buildGraphElements(
       const [a, b] = link.endpoints;
       const posA = nodeMap.get(a!.node)?.position;
       const posB = nodeMap.get(b!.node)?.position;
-      const isHorizontal = posA != null && posB != null && Math.abs(posA.y - posB.y) < 20;
+      const scaledA = posA ? scalePresetPosition(posA) : null;
+      const scaledB = posB ? scalePresetPosition(posB) : null;
+      const isTightHorizontal =
+        scaledA != null &&
+        scaledB != null &&
+        Math.abs(scaledA.y - scaledB.y) < 20 &&
+        Math.abs(scaledA.x - scaledB.x) < 260;
       const data: GraphEdgeData = {
         id: link.id,
         source: a!.node,
         target: b!.node,
         label: formatLinkLabel(link, nodeMap),
         displayLabel: formatCompactLinkLabel(link, nodeMap),
-        labelOffsetY: isHorizontal ? -54 : 0,
+        labelOffsetY: isTightHorizontal ? -54 : 0,
         state: link.state,
         routerToRouter: isRouterToRouterLink(link, nodeMap),
       };

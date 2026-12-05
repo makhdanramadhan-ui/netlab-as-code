@@ -2,9 +2,12 @@ import { useEffect, useRef } from "react";
 import cytoscape, { type Core } from "cytoscape";
 import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types";
 import {
+  MAX_RENDERED_NODE_FONT_PX,
+  MIN_MOBILE_NODE_FONT_PX,
   NODE_FONT_SIZE,
   buildGraphElements,
   buildGraphStyle,
+  computeAutoPositions,
   hasPresetPositions,
   scalePresetPosition,
 } from "../lib/topologyGraph";
@@ -14,8 +17,13 @@ function fitGraphToContainer(cy: Core, container: HTMLDivElement): void {
     return;
   }
   cy.fit(undefined, 12);
+  const maxReadableZoom = MAX_RENDERED_NODE_FONT_PX / NODE_FONT_SIZE;
+  if (cy.zoom() > maxReadableZoom) {
+    cy.zoom(maxReadableZoom);
+    cy.center();
+  }
   if (container.clientWidth > 0 && container.clientWidth < 480) {
-    const minReadableZoom = 10.5 / NODE_FONT_SIZE;
+    const minReadableZoom = MIN_MOBILE_NODE_FONT_PX / NODE_FONT_SIZE;
     if (cy.zoom() < minReadableZoom) {
       cy.zoom(minReadableZoom);
       const core = cy.nodes('[role = "router"], [role = "switch"]');
@@ -114,6 +122,7 @@ export function TopologyGraph({
     }
     const elements = buildGraphElements(nodes, links, neighbors);
     const usePreset = hasPresetPositions(nodes);
+    const autoPositions = usePreset ? null : computeAutoPositions(nodes, links);
     cy.batch(() => {
       cy.elements().remove();
       cy.add(elements);
@@ -124,12 +133,8 @@ export function TopologyGraph({
               transform: (_node, position) => scalePresetPosition(position),
             }
           : {
-              name: "cose",
-              animate: false,
-              randomize: false,
-              nodeRepulsion: () => 8000,
-              idealEdgeLength: () => 120,
-              padding: 28,
+              name: "preset",
+              positions: Object.fromEntries(autoPositions ?? []),
             },
       ).run();
     });

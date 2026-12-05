@@ -3,6 +3,7 @@ import type { LinkStatus, NodeStatus, RouterNeighborSummary } from "../api/types
 import {
   buildGraphElements,
   buildGraphStyle,
+  computeAutoPositions,
   formatLinkLabel,
   formatPlatformLabel,
   hasPresetPositions,
@@ -200,5 +201,32 @@ describe("topologyGraph", () => {
     const els = buildGraphElements(apNodes, [], []);
     const ap = els.find((el) => el.group === "nodes" && el.data.id === "ap1");
     expect(ap?.data.label).toBe("ap1 (OpenWrt)\n2 SSIDs");
+  });
+
+  it("computes non-overlapping layered positions for labs without preset positions", () => {
+    const branchNodes: NodeStatus[] = [
+      { name: "core1", kind: "linux", image: "frr", state: "not_found", management_ip: null, platform: "frr", role: "router" },
+      { name: "br1", kind: "linux", image: "frr", state: "not_found", management_ip: null, platform: "frr", role: "router" },
+      { name: "br2", kind: "linux", image: "frr", state: "not_found", management_ip: null, platform: "frr", role: "router" },
+      { name: "br3", kind: "mikrotik_ros", image: "ros", state: "not_found", management_ip: null, platform: "routeros", role: "router" },
+      { name: "h_br1", kind: "linux", image: "mt", state: "not_found", management_ip: null, platform: "host", role: "host" },
+      { name: "h_br2", kind: "linux", image: "mt", state: "not_found", management_ip: null, platform: "host", role: "host" },
+      { name: "h_br3", kind: "linux", image: "mt", state: "not_found", management_ip: null, platform: "host", role: "host" },
+    ];
+    const branchLinks: LinkStatus[] = [
+      { id: "c-b1", endpoints: [{ node: "core1", interface: "eth1" }, { node: "br1", interface: "eth1" }], state: "unknown" },
+      { id: "c-b2", endpoints: [{ node: "core1", interface: "eth2" }, { node: "br2", interface: "eth1" }], state: "unknown" },
+      { id: "c-b3", endpoints: [{ node: "core1", interface: "eth3" }, { node: "br3", interface: "ether2" }], state: "unknown" },
+      { id: "b1-h1", endpoints: [{ node: "br1", interface: "eth2" }, { node: "h_br1", interface: "eth1" }], state: "unknown" },
+      { id: "b2-h2", endpoints: [{ node: "br2", interface: "eth2" }, { node: "h_br2", interface: "eth1" }], state: "unknown" },
+      { id: "b3-h3", endpoints: [{ node: "br3", interface: "ether3" }, { node: "h_br3", interface: "eth1" }], state: "unknown" },
+    ];
+    expect(hasPresetPositions(branchNodes)).toBe(false);
+    const pos = computeAutoPositions(branchNodes, branchLinks);
+    expect(pos.size).toBe(7);
+    expect(pos.get("core1")!.x).toBeLessThan(pos.get("br1")!.x);
+    expect(pos.get("br1")!.x).toBeLessThan(pos.get("h_br1")!.x);
+    expect(pos.get("br1")!.y).not.toBe(pos.get("br2")!.y);
+    expect(pos.get("br2")!.y).not.toBe(pos.get("br3")!.y);
   });
 });
