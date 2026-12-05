@@ -218,6 +218,7 @@ def test_routeros_switch_deploy_idempotent_and_driver(monkeypatch) -> None:
 
     store["/interface/bridge/host"] = [
         {"mac-address": "02:00:00:00:00:10", "vid": 10, "on-interface": "ether3", "dynamic": True},
+        {"mac-address": "02:00:00:00:00:10", "vid": 10, "on-interface": "ether3", "dynamic": True},
     ]
     monkeypatch.setattr("netlab.drivers.routeros.connect", lambda **kwargs: _FakeApi(store))
     drv = RouterOSDriver("127.0.0.1", "admin", "admin")

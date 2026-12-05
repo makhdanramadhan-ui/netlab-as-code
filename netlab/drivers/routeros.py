@@ -237,17 +237,23 @@ class RouterOSDriver:
         with self._api() as api:
             rows = list(api.path("/interface/bridge/host"))
         entries: list[MacEntry] = []
+        seen: set[tuple[str, int, str]] = set()
         for row in rows:
             mac = str(row.get("mac-address", ""))
             if not mac:
                 continue
             vid_raw = str(row.get("vid", "1")).strip()
             vid = int(vid_raw) if vid_raw.isdigit() else 1
+            on_iface = str(row.get("on-interface", ""))
+            key = (mac, vid, on_iface)
+            if key in seen:
+                continue
+            seen.add(key)
             entries.append(
                 MacEntry(
                     mac_address=mac,
                     vlan_id=vid,
-                    interface=str(row.get("on-interface", "")),
+                    interface=on_iface,
                     dynamic=bool(row.get("dynamic", False)),
                     local=bool(row.get("local", False)),
                 )
