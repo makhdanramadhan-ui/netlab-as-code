@@ -17,7 +17,7 @@ EXTERNAL_SERVER = os.environ.get("NETLAB_EXTERNAL_SERVER", "").strip() == "1"
 PLAYWRIGHT_CHANNEL = os.environ.get("NETLAB_PLAYWRIGHT_CHANNEL", "").strip() or None
 OUTPUT_DIR = Path("artifacts/demo/dashboard")
 
-CURSOR_INIT_SCRIPT = """
+CURSOR_INIT_SCRIPT = r"""
 (() => {
   const ensureOverlay = () => {
     if (document.getElementById("__demo-cursor")) return;
@@ -366,12 +366,14 @@ def main() -> int:
                 _click_with_cursor(page, tests_link, events, started_at, "navigate_tests")
                 page.get_by_role("heading", name="Tests", exact=True).wait_for(timeout=10000)
                 page.wait_for_timeout(1200)
-                run_btn = page.get_by_role("button", name="Run tests", exact=True)
+                run_btn = page.get_by_role("button", name="Run tests", exact=True).first
                 _click_with_cursor(page, run_btn, events, started_at, "click_run_tests")
                 page.get_by_role("button", name="Running tests...", exact=True).wait_for(
                     timeout=10000
                 )
-                page.get_by_role("button", name="Run tests", exact=True).wait_for(timeout=150000)
+                page.get_by_role("button", name="Run tests", exact=True).first.wait_for(
+                    timeout=150000
+                )
                 page.get_by_text("succeeded", exact=True).first.wait_for(timeout=10000)
                 page.get_by_text(re.compile(r"^\d+/\d+ passed$")).first.wait_for(timeout=15000)
                 events.append(
