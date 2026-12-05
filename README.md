@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/makhdanramadhan-ui/netlab-as-code/actions/workflows/ci.yml/badge.svg)](https://github.com/makhdanramadhan-ui/netlab-as-code/actions/workflows/ci.yml)
 
-![netlab-as-code dashboard demo](docs/demo.gif)
+![netlab-as-code Chaos failover convergence demo](docs/demo.gif)
 
 `netlab-as-code` defines multi-vendor routed, switched, firewall, and wireless networks as versioned YAML intent, then validates and deploys them in two stages:
 
