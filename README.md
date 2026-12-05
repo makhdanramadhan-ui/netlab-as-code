@@ -227,7 +227,7 @@ Hosts with `platform: cisco_ios` use the same `labs/<name>/host_vars/` and `fire
 
 ## Dashboard
 
-The repository includes a FastAPI backend (`netlab.dashboard`) and a React/TypeScript web UI (`web/`) served as static files from the same process. It exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. Convergence time depends on recent topology changes: CI runs measured `129.49 ms` on a freshly converged lab and `5422.41 ms` immediately after the failover test suite, on the same `r1-eth1--r2-eth1` link.
+The repository includes a FastAPI backend (`netlab.dashboard`) and a React/TypeScript web UI (`web/`) served as static files from the same process. It exposes lab topology state, OSPF neighbors, routing tables, link toggles, background `make` and `pytest` jobs with live WebSocket log streaming, and automated OSPF failover convergence measurements backed by SQLite. Convergence time depends on recent topology changes: CI runs measured `236.44 ms` on a freshly converged lab and `5523.79 ms` immediately after the failover test suite, on the same `r1-eth1--r2-eth1` link.
 
 ![netlab-as-code dashboard topology view](docs/dashboard.png)
 
