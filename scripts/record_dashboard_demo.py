@@ -368,12 +368,9 @@ def main() -> int:
                 page.wait_for_timeout(1200)
                 run_btn = page.get_by_role("button", name="Run tests", exact=True).first
                 _click_with_cursor(page, run_btn, events, started_at, "click_run_tests")
-                page.get_by_role("button", name="Running tests...", exact=True).wait_for(
-                    timeout=10000
-                )
-                page.get_by_role("button", name="Run tests", exact=True).first.wait_for(
-                    timeout=150000
-                )
+                running_btn = page.get_by_role("button", name="Running tests...", exact=True)
+                running_btn.wait_for(timeout=10000)
+                running_btn.wait_for(state="hidden", timeout=150000)
                 page.get_by_text("succeeded", exact=True).first.wait_for(timeout=10000)
                 page.get_by_text(re.compile(r"^\d+/\d+ passed$")).first.wait_for(timeout=15000)
                 events.append(
