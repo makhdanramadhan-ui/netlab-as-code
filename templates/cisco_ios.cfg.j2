@@ -34,6 +34,10 @@ interface {{ iface.name }}
 {% if iface.ospf_cost is not none %}
  ip ospf cost {{ iface.ospf_cost }}
 {% endif %}
+{% if iface.bfd and iface.bfd.enabled %}
+ bfd interval {{ iface.bfd.min_tx_ms }} min_rx {{ iface.bfd.min_rx_ms }} multiplier {{ iface.bfd.multiplier }}
+ ip ospf bfd
+{% endif %}
  no shutdown
 !
 {% for sub in iface.subinterfaces %}

@@ -1,10 +1,17 @@
 from netlab.docker import docker_exec
 from netlab.drivers import get_driver
-from netlab.models import InterfaceState, MacEntry, OspfNeighbor, RouteEntry, VlanEntry
+from netlab.models import BfdPeer, InterfaceState, MacEntry, OspfNeighbor, RouteEntry, VlanEntry
 
 
 def get_ospf_neighbors(node: str, prefix: str | None = None) -> list[OspfNeighbor]:
     return get_driver(node, prefix=prefix).get_ospf_neighbors()
+
+
+def get_bfd_peers(node: str, prefix: str | None = None) -> list[BfdPeer]:
+    driver = get_driver(node, prefix=prefix)
+    if not hasattr(driver, "get_bfd_peers"):
+        return []
+    return driver.get_bfd_peers()
 
 
 def get_routes(node: str, prefix: str | None = None) -> dict[str, list[RouteEntry]]:

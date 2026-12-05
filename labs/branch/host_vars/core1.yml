@@ -7,11 +7,14 @@ interfaces:
     address: 10.10.0.0/31
     ospf_network: point-to-point
     ospf_cost: 10
+    bfd: true
   - name: eth2
     address: 10.10.0.2/31
     ospf_network: point-to-point
     ospf_cost: 10
+    bfd: true
   - name: eth3
     address: 10.10.0.4/31
     ospf_network: point-to-point
     ospf_cost: 10
+    bfd: true

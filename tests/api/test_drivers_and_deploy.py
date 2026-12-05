@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from netlab.drivers.frr import FrrDriver
 from netlab.drivers.routeros import RouterOSDriver
 from netlab.inventory import (
     DEFAULT_INVENTORY_DIR,
@@ -7,7 +8,7 @@ from netlab.inventory import (
     load_routers,
     load_switches,
 )
-from netlab.models import InterfaceSpec, RouterSpec, SwitchPortSpec, SwitchSpec, VlanSpec
+from netlab.models import BfdSpec, InterfaceSpec, RouterSpec, SwitchPortSpec, SwitchSpec, VlanSpec
 from netlab.routeros_deploy import (
     MANAGED_COMMENT,
     apply_records,
@@ -230,3 +231,62 @@ def test_routeros_switch_deploy_idempotent_and_driver(monkeypatch) -> None:
     assert len(macs) == 1
     assert macs[0].vlan_id == 10
     assert macs[0].interface == "ether3"
+
+
+def test_bfd_routeros_and_frr_rendering_and_driver(monkeypatch) -> None:
+    import yaml
+    from jinja2 import Environment, FileSystemLoader
+
+    routers = load_routers(DEFAULT_INVENTORY_DIR)
+    assert routers["r1"].interfaces[0].bfd == BfdSpec(
+        enabled=True, min_rx_ms=100, min_tx_ms=100, multiplier=3
+    )
+    assert routers["r3"].interfaces[0].bfd == BfdSpec(
+        enabled=True, min_rx_ms=100, min_tx_ms=100, multiplier=3
+    )
+
+    r1_vars = yaml.safe_load(Path("labs/sample/host_vars/r1.yml").read_text(encoding="utf-8"))
+    env = Environment(loader=FileSystemLoader("templates"), trim_blocks=True, lstrip_blocks=True)
+    frr_conf = env.get_template("frr.conf.j2").render(inventory_hostname="r1", **r1_vars)
+    assert " ip ospf bfd\n ip ospf bfd profile netlab-eth1" in frr_conf
+    assert (
+        "profile netlab-eth1\n"
+        "  receive-interval 100\n"
+        "  transmit-interval 100\n"
+        "  detect-multiplier 3"
+    ) in frr_conf
+
+    store: dict[str, list[dict[str, object]]] = {}
+    api = _FakeApi(store)
+    desired = desired_records(routers["r3"])
+    assert desired["/routing bfd configuration"] == [
+        {"interfaces": "ether2", "min-rx": "100ms", "min-tx": "100ms", "multiplier": 3},
+        {"interfaces": "ether3", "min-rx": "100ms", "min-tx": "100ms", "multiplier": 3},
+    ]
+    assert apply_records(api, desired) is True
+    assert apply_records(api, desired) is False
+
+    store["/routing/bfd/session"] = [
+        {"interface": "ether2", "remote-address": "10.0.0.2", "state": "up"},
+        {"interface": "ether3", "remote-address": "10.0.0.7", "state": "up"},
+    ]
+    monkeypatch.setattr("netlab.drivers.routeros.connect", lambda **kwargs: _FakeApi(store))
+    ros_drv = RouterOSDriver("127.0.0.1", "admin", "admin")
+    ros_peers = ros_drv.get_bfd_peers()
+    assert [(p.interface, p.peer, p.status) for p in ros_peers] == [
+        ("ether2", "10.0.0.2", "up"),
+        ("ether3", "10.0.0.7", "up"),
+    ]
+
+    monkeypatch.setattr(
+        "netlab.drivers.frr.vtysh_json",
+        lambda node, cmd, prefix=None: [
+            {"interface": "eth1", "peer": "10.0.0.1", "status": "up"},
+            {"interface": "eth2", "peer": "10.0.0.3", "status": "up"},
+        ],
+    )
+    frr_peers = FrrDriver("r1").get_bfd_peers()
+    assert [(p.interface, p.peer, p.status) for p in frr_peers] == [
+        ("eth1", "10.0.0.1", "up"),
+        ("eth2", "10.0.0.3", "up"),
+    ]

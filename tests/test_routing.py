@@ -1,10 +1,13 @@
 from ipaddress import ip_interface
 
+import pytest
+
 from netlab import (
     ExpectedAdjacency,
     RouterSpec,
     expected_lans,
     expected_loopbacks,
+    get_bfd_peers,
     get_interfaces,
     get_ospf_neighbors,
     get_routes,
@@ -96,3 +99,32 @@ def test_routing_table_reachability(
         return True
 
     assert wait_until(all_reachable, timeout=30.0)
+
+
+def test_bfd_sessions_up(routers: dict[str, RouterSpec]) -> None:
+    expected_links: list[tuple[str, str]] = [
+        (router_name, iface.name)
+        for router_name, spec in routers.items()
+        for iface in spec.interfaces
+        if iface.bfd is not None and iface.bfd.enabled
+    ]
+    if not expected_links:
+        pytest.skip("No BFD-enabled interfaces in current lab")
+
+    last_missing: list[str] = []
+
+    def all_bfd_up() -> bool:
+        missing: list[str] = []
+        by_router: dict[str, list[str]] = {}
+        for router_name, iface_name in expected_links:
+            by_router.setdefault(router_name, []).append(iface_name)
+        for router_name, iface_names in by_router.items():
+            peers = get_bfd_peers(router_name)
+            up_ifaces = {p.interface for p in peers if p.status == "up"}
+            for iface_name in iface_names:
+                if iface_name not in up_ifaces:
+                    missing.append(f"{router_name}:{iface_name} peers={peers}")
+        last_missing[:] = missing
+        return not missing
+
+    assert wait_until(all_bfd_up, timeout=30.0), f"BFD sessions not up: {last_missing}"

@@ -23,6 +23,11 @@ interface {{ iface.name }}
 {% if not (iface.passive | default(false)) %}
  ip ospf mtu-ignore
 {% endif %}
+{% set bfd_cfg = iface.bfd | default(false) %}
+{% if bfd_cfg and (bfd_cfg is not mapping or (bfd_cfg.enabled | default(true))) %}
+ ip ospf bfd
+ ip ospf bfd profile netlab-{{ iface.name }}
+{% endif %}
 !
 {% endif %}
 {% for sub in iface.subinterfaces | default([]) %}
@@ -54,5 +59,27 @@ router ospf
 {% endfor %}
 {% endfor %}
 !
+{% set ns = namespace(has_bfd=false) %}
+{% for iface in interfaces %}
+{% set bfd_cfg = iface.bfd | default(false) %}
+{% if bfd_cfg and (bfd_cfg is not mapping or (bfd_cfg.enabled | default(true))) %}
+{% set ns.has_bfd = true %}
+{% endif %}
+{% endfor %}
+{% if ns.has_bfd %}
+bfd
+{% for iface in interfaces %}
+{% set bfd_cfg = iface.bfd | default(false) %}
+{% if bfd_cfg and (bfd_cfg is not mapping or (bfd_cfg.enabled | default(true))) %}
+ profile netlab-{{ iface.name }}
+  receive-interval {{ bfd_cfg.min_rx | default(100) if bfd_cfg is mapping else 100 }}
+  transmit-interval {{ bfd_cfg.min_tx | default(100) if bfd_cfg is mapping else 100 }}
+  detect-multiplier {{ bfd_cfg.multiplier | default(3) if bfd_cfg is mapping else 3 }}
+ exit
+{% endif %}
+{% endfor %}
+exit
+!
+{% endif %}
 line vty
 !

@@ -37,6 +37,8 @@ from netlab.inventory import (
 from netlab.models import (
     ApSpec,
     ApVlanSpec,
+    BfdPeer,
+    BfdSpec,
     ExpectedAdjacency,
     InterfaceSpec,
     InterfaceState,
@@ -54,6 +56,7 @@ from netlab.models import (
     VlanSpec,
 )
 from netlab.state import (
+    get_bfd_peers,
     get_interfaces,
     get_mac_table,
     get_ospf_neighbors,
@@ -67,6 +70,8 @@ from netlab.state import (
 __all__ = [
     "ApSpec",
     "ApVlanSpec",
+    "BfdPeer",
+    "BfdSpec",
     "DriverError",
     "ExpectedAdjacency",
     "ExpectationsError",
@@ -99,6 +104,7 @@ __all__ = [
     "expected_adjacencies",
     "expected_lans",
     "expected_loopbacks",
+    "get_bfd_peers",
     "get_driver",
     "get_interfaces",
     "get_mac_table",

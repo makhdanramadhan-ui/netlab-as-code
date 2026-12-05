@@ -38,8 +38,26 @@ add name=backbone area-id=0.0.0.0 instance=default comment="netlab-managed"
 /routing ospf interface-template
 add area=backbone interfaces=loopback0 passive=yes comment="netlab-managed"
 {% for iface in interfaces %}
-add area=backbone interfaces={{ iface.name }}{% if (iface.ospf_network | default('')) == 'point-to-point' %} type=ptp{% endif %}{% if iface.ospf_cost is defined and iface.ospf_cost is not none %} cost={{ iface.ospf_cost }}{% endif %}{% if iface.passive | default(false) %} passive=yes{% endif %} comment="netlab-managed"
+{% set bfd_cfg = iface.bfd | default(false) %}
+{% set bfd_on = bfd_cfg and (bfd_cfg is not mapping or (bfd_cfg.enabled | default(true))) %}
+add area=backbone interfaces={{ iface.name }}{% if (iface.ospf_network | default('')) == 'point-to-point' %} type=ptp{% endif %}{% if iface.ospf_cost is defined and iface.ospf_cost is not none %} cost={{ iface.ospf_cost }}{% endif %}{% if iface.passive | default(false) %} passive=yes{% endif %}{% if bfd_on %} use-bfd=yes{% endif %} comment="netlab-managed"
 {% endfor %}
+{% set ns = namespace(has_bfd=false) %}
+{% for iface in interfaces %}
+{% set bfd_cfg = iface.bfd | default(false) %}
+{% if bfd_cfg and (bfd_cfg is not mapping or (bfd_cfg.enabled | default(true))) %}
+{% set ns.has_bfd = true %}
+{% endif %}
+{% endfor %}
+{% if ns.has_bfd %}
+/routing bfd configuration
+{% for iface in interfaces %}
+{% set bfd_cfg = iface.bfd | default(false) %}
+{% if bfd_cfg and (bfd_cfg is not mapping or (bfd_cfg.enabled | default(true))) %}
+add interfaces={{ iface.name }} min-rx={{ bfd_cfg.min_rx | default(100) if bfd_cfg is mapping else 100 }}ms min-tx={{ bfd_cfg.min_tx | default(100) if bfd_cfg is mapping else 100 }}ms multiplier={{ bfd_cfg.multiplier | default(3) if bfd_cfg is mapping else 3 }} comment="netlab-managed"
+{% endif %}
+{% endfor %}
+{% endif %}
 {% if static_routes | default([]) %}
 /ip route
 {% for sr in static_routes %}

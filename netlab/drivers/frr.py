@@ -1,5 +1,5 @@
 from netlab.docker import CONTAINER_PREFIX, docker_exec, vtysh_json
-from netlab.models import InterfaceState, NextHop, OspfNeighbor, RouteEntry
+from netlab.models import BfdPeer, InterfaceState, NextHop, OspfNeighbor, RouteEntry
 
 
 class FrrDriver:
@@ -63,6 +63,22 @@ class FrrDriver:
                 addresses=addrs,
             )
         return interfaces
+
+    def get_bfd_peers(self) -> list[BfdPeer]:
+        data = vtysh_json(self._node, "show bfd peers", prefix=self._prefix)
+        entries = data if isinstance(data, list) else data.get("peers", [])
+        peers: list[BfdPeer] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            peers.append(
+                BfdPeer(
+                    interface=str(entry.get("interface", "")),
+                    peer=str(entry.get("peer", "")),
+                    status=str(entry.get("status", "")).lower(),
+                )
+            )
+        return peers
 
     def set_link_state(self, interface: str, up: bool) -> None:
         action = "up" if up else "down"

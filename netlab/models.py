@@ -2,6 +2,21 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class BfdSpec:
+    enabled: bool = True
+    min_rx_ms: int = 100
+    min_tx_ms: int = 100
+    multiplier: int = 3
+
+
+@dataclass(frozen=True)
+class BfdPeer:
+    interface: str
+    peer: str
+    status: str
+
+
+@dataclass(frozen=True)
 class StaticRouteSpec:
     prefix: str
     next_hop: str
@@ -25,6 +40,7 @@ class InterfaceSpec:
     ospf_cost: int | None = None
     passive: bool = False
     ospf_area: str = "0"
+    bfd: BfdSpec | None = None
     trunk_vlans: tuple[int, ...] = ()
     subinterfaces: tuple[SubinterfaceSpec, ...] = ()
 

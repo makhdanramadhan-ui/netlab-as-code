@@ -8,6 +8,7 @@ from netlab.lab import LABS_DIR, resolve_lab_paths
 from netlab.models import (
     ApSpec,
     ApVlanSpec,
+    BfdSpec,
     ExpectedAdjacency,
     InterfaceSpec,
     RadioSpec,
@@ -39,6 +40,26 @@ class InventoryHost:
     routeros_api_ssl: bool = False
 
 
+def _parse_bfd_spec(raw: object, path: Path, iface_name: str) -> BfdSpec | None:
+    if raw is None or raw is False:
+        return None
+    if raw is True:
+        return BfdSpec()
+    if not isinstance(raw, dict):
+        raise ValueError(f"Invalid bfd config on interface '{iface_name}' in {path}")
+    enabled = bool(raw.get("enabled", True))
+    if not enabled:
+        return None
+    min_rx = int(raw.get("min_rx", raw.get("min_rx_ms", 100)))
+    min_tx = int(raw.get("min_tx", raw.get("min_tx_ms", 100)))
+    multiplier = int(raw.get("multiplier", 3))
+    if min_rx <= 0 or min_tx <= 0 or multiplier <= 0:
+        raise ValueError(
+            f"BFD timers/multiplier must be positive on interface '{iface_name}' in {path}"
+        )
+    return BfdSpec(enabled=True, min_rx_ms=min_rx, min_tx_ms=min_tx, multiplier=multiplier)
+
+
 def load_routers(host_vars_dir: Path | None = None) -> dict[str, RouterSpec]:
     target_dir = host_vars_dir or default_host_vars_dir()
     routers: dict[str, RouterSpec] = {}
@@ -60,6 +81,7 @@ def load_routers(host_vars_dir: Path | None = None) -> dict[str, RouterSpec]:
                 ospf_cost=item.get("ospf_cost"),
                 passive=bool(item.get("passive", False)),
                 ospf_area=str(item.get("ospf_area", "0")),
+                bfd=_parse_bfd_spec(item.get("bfd"), path, item["name"]),
                 trunk_vlans=tuple(int(v) for v in item.get("trunk_vlans", [])),
                 subinterfaces=tuple(
                     SubinterfaceSpec(

@@ -8,8 +8,10 @@ interfaces:
     ospf_network: point-to-point
     ospf_cost: 100
     passive: false
+    bfd: true
   - name: ether3
     address: 10.0.0.6/31
     ospf_network: point-to-point
     ospf_cost: 100
     passive: false
+    bfd: true

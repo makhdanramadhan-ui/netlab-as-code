@@ -35,6 +35,7 @@ SECTIONS_ORDER = (
     "/routing ospf instance",
     "/routing ospf area",
     "/routing ospf interface-template",
+    "/routing bfd configuration",
     "/ip firewall filter",
 )
 
@@ -111,6 +112,7 @@ def desired_records(spec: RouterSpec | SwitchSpec) -> dict[str, list[dict[str, A
     templates: list[dict[str, Any]] = [
         {"area": "backbone", "interfaces": "loopback0", "passive": True},
     ]
+    bfd_configs: list[dict[str, Any]] = []
     for iface in spec.interfaces:
         if iface.address:
             addresses.append({"address": iface.address, "interface": iface.name})
@@ -121,6 +123,16 @@ def desired_records(spec: RouterSpec | SwitchSpec) -> dict[str, list[dict[str, A
             tmpl["cost"] = int(iface.ospf_cost)
         if iface.passive:
             tmpl["passive"] = True
+        if iface.bfd and iface.bfd.enabled:
+            tmpl["use-bfd"] = True
+            bfd_configs.append(
+                {
+                    "interfaces": iface.name,
+                    "min-rx": f"{iface.bfd.min_rx_ms}ms",
+                    "min-tx": f"{iface.bfd.min_tx_ms}ms",
+                    "multiplier": int(iface.bfd.multiplier),
+                }
+            )
         templates.append(tmpl)
 
     records: dict[str, list[dict[str, Any]]] = {
@@ -132,6 +144,8 @@ def desired_records(spec: RouterSpec | SwitchSpec) -> dict[str, list[dict[str, A
         "/routing ospf area": [{"name": "backbone", "area-id": "0.0.0.0", "instance": "default"}],
         "/routing ospf interface-template": templates,
     }
+    if bfd_configs:
+        records["/routing bfd configuration"] = bfd_configs
     fw_file = default_firewall_file()
     if fw_file.exists():
         policy = load_firewall_policy(fw_file)
@@ -139,6 +153,23 @@ def desired_records(spec: RouterSpec | SwitchSpec) -> dict[str, list[dict[str, A
         if fw_rules:
             records["/ip firewall filter"] = fw_rules
     return records
+
+
+def _normalize_duration_ms(raw: Any) -> str:
+    text = str(raw).strip()
+    if text.endswith("ms"):
+        return text
+    if text.endswith("s") and text[:-1].replace(".", "", 1).isdigit():
+        return f"{round(float(text[:-1]) * 1000)}ms"
+    if ":" in text:
+        parts = text.split(":")
+        if len(parts) == 3:
+            hours, mins, secs = int(parts[0]), int(parts[1]), float(parts[2])
+            return f"{round((hours * 3600 + mins * 60 + secs) * 1000)}ms"
+    if text.replace(".", "", 1).isdigit():
+        val = float(text)
+        return f"{round(val * 1000)}ms" if "." in text else f"{int(val)}ms"
+    return text
 
 
 def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
@@ -202,7 +233,16 @@ def _normalize_record(section: str, row: dict[str, Any]) -> dict[str, Any]:
             row.get("cost") is not None and str(row.get("cost", "")) != "" and int(row["cost"]) != 1
         ):
             rec["cost"] = int(row["cost"])
+        if row.get("use-bfd") in (True, "yes", "true"):
+            rec["use-bfd"] = True
         return rec
+    if section == "/routing bfd configuration":
+        return {
+            "interfaces": str(row.get("interfaces", "")),
+            "min-rx": _normalize_duration_ms(row.get("min-rx", "100ms")),
+            "min-tx": _normalize_duration_ms(row.get("min-tx", "100ms")),
+            "multiplier": int(row.get("multiplier", 3)),
+        }
     if section == "/ip firewall filter":
         rec = {
             "chain": str(row.get("chain", "")),

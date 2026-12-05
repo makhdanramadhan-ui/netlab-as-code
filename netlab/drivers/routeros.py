@@ -9,7 +9,15 @@ from librouteros.api import Api
 from librouteros.exceptions import LibRouterosError
 
 from netlab.drivers.base import DriverError
-from netlab.models import InterfaceState, MacEntry, NextHop, OspfNeighbor, RouteEntry, VlanEntry
+from netlab.models import (
+    BfdPeer,
+    InterfaceState,
+    MacEntry,
+    NextHop,
+    OspfNeighbor,
+    RouteEntry,
+    VlanEntry,
+)
 
 
 def _parse_gateway(raw_gw: str, active: bool) -> tuple[NextHop, ...]:
@@ -124,6 +132,25 @@ class RouterOSDriver:
                 )
             )
         return neighbors
+
+    def get_bfd_peers(self) -> list[BfdPeer]:
+        with self._api() as api:
+            rows = list(api.path("/routing/bfd/session"))
+        peers: list[BfdPeer] = []
+        for row in rows:
+            raw_state = str(row.get("state", "")).lower()
+            if not raw_state:
+                raw_state = (
+                    "up" if (not row.get("inactive") and not row.get("disabled")) else "down"
+                )
+            peers.append(
+                BfdPeer(
+                    interface=str(row.get("interface", "")),
+                    peer=str(row.get("remote-address") or row.get("address") or ""),
+                    status=raw_state,
+                )
+            )
+        return peers
 
     def get_routes(self) -> dict[str, list[RouteEntry]]:
         with self._api() as api:

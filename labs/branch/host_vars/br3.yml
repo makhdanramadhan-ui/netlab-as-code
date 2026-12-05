@@ -7,6 +7,7 @@ interfaces:
     address: 10.10.0.5/31
     ospf_network: point-to-point
     ospf_cost: 10
+    bfd: true
   - name: ether3
     address: 10.2.3.1/24
     passive: true

@@ -291,3 +291,52 @@ def test_ansible_playbooks_syntax_check() -> None:
             check=False,
         )
         assert res.returncode == 0, res.stderr
+
+
+def test_golden_cisco_ios_router_bfd_config(tmp_path: Path) -> None:
+    hv_dir = tmp_path / "host_vars"
+    hv_dir.mkdir()
+    (hv_dir / "c1.yml").write_text(
+        "---\n"
+        "platform: cisco_ios\n"
+        "router_id: 10.255.2.1\n"
+        "loopback: 10.255.2.1/32\n"
+        "interfaces:\n"
+        "  - name: Ethernet0/1\n"
+        "    address: 10.20.0.0/31\n"
+        "    ospf_network: point-to-point\n"
+        "    ospf_cost: 10\n"
+        "    bfd: true\n"
+        "  - name: Ethernet0/2\n"
+        "    address: 10.20.0.2/31\n"
+        "    ospf_network: point-to-point\n"
+        "    ospf_cost: 20\n"
+        "    bfd:\n"
+        "      min_rx: 150\n"
+        "      min_tx: 150\n"
+        "      multiplier: 4\n",
+        encoding="utf-8",
+    )
+    rendered = render_cisco_config(
+        "c1",
+        host_vars_dir=hv_dir,
+        firewall_path=tmp_path / "missing_firewall.yml",
+    )
+    assert (
+        "interface Ethernet0/1\n"
+        " ip address 10.20.0.0 255.255.255.254\n"
+        " ip ospf network point-to-point\n"
+        " ip ospf cost 10\n"
+        " bfd interval 100 min_rx 100 multiplier 3\n"
+        " ip ospf bfd\n"
+        " no shutdown\n"
+    ) in rendered
+    assert (
+        "interface Ethernet0/2\n"
+        " ip address 10.20.0.2 255.255.255.254\n"
+        " ip ospf network point-to-point\n"
+        " ip ospf cost 20\n"
+        " bfd interval 150 min_rx 150 multiplier 4\n"
+        " ip ospf bfd\n"
+        " no shutdown\n"
+    ) in rendered
